@@ -2446,7 +2446,13 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
 
                   <div className="md:col-span-3 bg-amber-50/60 rounded-lg p-4 border border-amber-200">
                     <label className="block mb-2 font-medium text-xs text-amber-700 uppercase tracking-wider">"Update now" button link</label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-white rounded-md border border-zinc-200 p-1">
+                    {/* Shopify only, matching the Payment Links tab. The buttons that used to
+                        sit here (Authorize.net, PayDollar, Stripe) came over with this tab from
+                        quickbooks-interprises, where Shopify is the one that is switched off —
+                        exactly backwards for this project, which has no other gateway connected.
+                        Picking one of them produced an "Update now" link to a checkout that
+                        cannot take payment. */}
+                    <div className="grid grid-cols-2 gap-1.5 bg-white rounded-md border border-zinc-200 p-1">
                       <button
                         type="button"
                         onClick={() => setReminderGateway('')}
@@ -2456,54 +2462,16 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
                       </button>
                       <button
                         type="button"
-                        onClick={() => setReminderGateway('authorize')}
-                        className={`text-xs font-semibold py-2 px-1.5 rounded transition-colors cursor-pointer ${reminderGateway === 'authorize' ? 'bg-[#0075ff] text-white shadow-sm' : 'text-zinc-600 hover:bg-zinc-50'}`}
-                      >
-                        Authorize.net
-                      </button>
-                      {/* STRIPE CURRENTLY DISABLED
-                      <button
-                        type="button"
-                        onClick={() => setReminderGateway('stripe')}
-                        className={`text-xs font-semibold py-2 px-1.5 rounded transition-colors cursor-pointer ${reminderGateway === 'stripe' ? 'bg-[#635bff] text-white shadow-sm' : 'text-zinc-600 hover:bg-zinc-50'}`}
-                      >
-                        Stripe
-                      </button>
-                      */}
-                      {/* SHOPIFY CURRENTLY DISABLED — temporarily off as a payment gateway for
-                          new "Update now" links (2026-10-16). Shopify Subscription is unaffected.
-                      <button
-                        type="button"
                         onClick={() => setReminderGateway('shopify')}
                         className={`text-xs font-semibold py-2 px-1.5 rounded transition-colors cursor-pointer ${reminderGateway === 'shopify' ? 'bg-[#95BF47] text-white shadow-sm' : 'text-zinc-600 hover:bg-zinc-50'}`}
                       >
                         Shopify
                       </button>
-                      */}
-                      {/* SHOPIFY SUBSCRIPTION CURRENTLY DISABLED — temporarily off alongside
-                          plain Shopify above (2026-10-16).
-                      <button
-                        type="button"
-                        onClick={() => setReminderGateway('shopifySubscription')}
-                        className={`text-xs font-semibold py-2 px-1.5 rounded transition-colors cursor-pointer ${reminderGateway === 'shopifySubscription' ? 'bg-emerald-600 text-white shadow-sm' : 'text-zinc-600 hover:bg-zinc-50'}`}
-                      >
-                        Shopify Subscription
-                      </button>
-                      */}
-                      <button
-                        type="button"
-                        onClick={() => setReminderGateway('paydollar')}
-                        className={`text-xs font-semibold py-2 px-1.5 rounded transition-colors cursor-pointer ${reminderGateway === 'paydollar' ? 'bg-[#e4002b] text-white shadow-sm' : 'text-zinc-600 hover:bg-zinc-50'}`}
-                      >
-                        PayDollar
-                      </button>
                     </div>
 
                     <p className="text-[10px] text-amber-700/80 mt-2 leading-relaxed">
-                      {reminderGateway === 'shopifySubscription'
-                        ? `"Update now" will open a real Shopify recurring checkout for $${emailSubscriptionTier}/month — "QuickBooks Payroll (Monthly Subscription)" — the customer logs in and subscribes like any other invoice link.`
-                        : reminderGateway
-                        ? `"Update now" will open a real ${reminderGateway === 'authorize' ? 'Authorize.net' : reminderGateway === 'paydollar' ? 'PayDollar' : 'Shopify'} checkout for $${emailForm.amountDueUSD || '0.00'} — labeled "${emailProductDisplayName}"${isEmailProductQbEdition ? ` (${emailUsers} user${emailUsers === 1 ? '' : 's'}, ${emailYears} year${emailYears === 1 ? '' : 's'})` : ''} — the customer logs in and pays like any other invoice link.`
+                      {reminderGateway
+                        ? `"Update now" will open a real Shopify checkout for $${emailForm.amountDueUSD || '0.00'} — labeled "${emailProductDisplayName}"${isEmailProductQbEdition ? ` (${emailUsers} user${emailUsers === 1 ? '' : 's'}, ${emailYears} year${emailYears === 1 ? '' : 's'})` : ''} — the customer logs in and pays like any other invoice link.`
                         : 'No gateway selected — "Update now" will just open a support email instead of a live checkout.'}
                     </p>
                   </div>
