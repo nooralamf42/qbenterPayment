@@ -98,17 +98,17 @@ function detailRow(label: string, value: string, first = false, labelWidth = 200
 
 function emailHeader(): string {
   const logoUrl = `${BASE_URL}/template-logo-image.png`;
-  // White-wordmark/green-icon variant (724x241, ~3.0:1) made for dark
-  // backgrounds — unlike quickbooks_logo.png (solid black, unreadable on
-  // navy). Served as PNG, not WebP: several mail clients (including
-  // Gmail's own image proxy) fail to decode WebP correctly and render
-  // corrupted/garbled pixels instead of a clean image.
+  // The Intuit product-family bar (1080x40): white "INTUIT" wordmark followed by turbotax,
+  // creditkarma, quickbooks and mailchimp. Drawn in white and brand colours for a dark
+  // background — open it on anything white and most of it looks blank, because the wordmark
+  // and the product names are white. That is not a damaged file.
   //
-  // Generated for this project rather than copied from quickbooks-interprises: the file of
-  // this name there is a 1080x40 strip of four small third-party icons, nothing like what the
-  // description above calls for, so copying it would have put a row of unrelated logos in the
-  // header. Hosted rather than inlined, same as the status icons, because clients that strip
-  // base64 images still fetch a URL.
+  // Kept as this project's own copy of the asset rather than hot-linking quickbooks-interprises,
+  // so deleting it there cannot break these emails. If it is edited there, copy it across again.
+  //
+  // Served as PNG, not WebP: several mail clients (Gmail's image proxy included) fail to decode
+  // WebP and render garbled pixels. Hosted rather than inlined, same as the status icons,
+  // because clients that strip base64 images still fetch a URL.
   return `
     <table border="0" cellpadding="0" cellspacing="0" width="100%" align="center" bgcolor="${BRAND_NAVY}" style="width:100%;max-width:660px;text-align:center;background-color:${BRAND_NAVY}">
       <tr>
