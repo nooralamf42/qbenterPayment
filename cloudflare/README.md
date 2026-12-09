@@ -82,3 +82,19 @@ variables alone. Without it every git-triggered deploy silently wipes them.
 CLI alternative: `npx wrangler secret put SHOPIFY_ACCESS_TOKEN`.
 
 *Note: Windows cannot run the OpenNext build locally due to symlink permissions; builds run on Cloudflare Workers Builds (Linux) or WSL.*
+
+### Runtime variables — AllPayPayz gateway
+Settings -> Variables and Secrets.
+
+| Variable | Type | Notes |
+| --- | --- | --- |
+| `ALLPAY_API_KEY` | Secret | Bearer token; the terminal is bound to it |
+| `ALLPAY_SECRET_KEY` | Secret | Signs inbound callbacks (their "secret key" = the SDK's sign key) |
+| `ALLPAY_BASE_URL` | Text | `https://staging-api4.allpaypayz.com` until go-live, then `https://api4.allpaypayz.com` |
+
+`ALLPAY_BASE_URL` defaults to **staging** in code when unset, so going live is a deliberate
+change rather than something that happens by forgetting. The demo key is rejected outright by
+production (`auth.required` / AUTH_APIKEY_FAILED), so the two cannot be mixed up silently.
+
+The callback URL is sent per order as `urls.callback`, so there is nothing to configure in
+AllPay's dashboard. AllPay cannot reach localhost — callbacks only arrive on the deployed site.

@@ -201,7 +201,7 @@ export default function QuickBooksPaymentLinkCreator() {
   const [selectedYears, setSelectedYears] = useState(1)
   const [discountAmount, setDiscountAmount] = useState('')
   const [paymentLink, setPaymentLink] = useState('')
-  const [selectedGateway, setSelectedGateway] = useState<'authorize' | 'online' | 'stripe' | 'antom' | 'shopify' | 'mor' | 'paydollar'>('shopify')
+  const [selectedGateway, setSelectedGateway] = useState<'authorize' | 'online' | 'stripe' | 'antom' | 'shopify' | 'mor' | 'paydollar' | 'allpay'>('shopify')
 
   const [activeTab, setActiveTab] = useQueryState(
     'tab',
@@ -691,6 +691,7 @@ export default function QuickBooksPaymentLinkCreator() {
       selectedGateway === 'antom' ? 'GAN' :
       selectedGateway === 'mor' ? 'GM' :
       selectedGateway === 'shopify' ? 'GSH' :
+      selectedGateway === 'allpay' ? 'GAZ' :
       selectedGateway === 'paydollar' ? 'GPD' : 'GT'
 
     let paymentString = ''
@@ -1343,6 +1344,16 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
                     className={`text-xs font-semibold py-2 px-2 rounded transition-colors text-center ${selectedGateway === 'shopify' ? 'bg-[#95BF47] text-white shadow-sm' : 'text-zinc-600 hover:bg-zinc-50'}`}
                   >
                     Shopify
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedGateway('allpay')
+                      setPaymentLink('')
+                    }}
+                    className={`text-xs font-semibold py-2 px-2 rounded transition-colors text-center ${selectedGateway === 'allpay' ? 'bg-[#1f6feb] text-white shadow-sm' : 'text-zinc-600 hover:bg-zinc-50'}`}
+                  >
+                    AllPay
                   </button>
                   {/*
                   <button

@@ -175,6 +175,59 @@ export default function OrderSummaryPage() {
                         : undefined,
                     linkToken: paymentBase64 || undefined,
                 });
+            } else if (paymentObj?.gateway === 'AllPay') {
+                setIsSubmittingShopify(true);
+                const amountUSD = paymentObj?.total ? paymentObj.total / 100 : 0;
+                const planDetails = paymentObj?.isService
+                    ? paymentObj.serviceName
+                    : paymentObj?.edition
+                    ? paymentObj.edition.toLowerCase() === 'fsp'
+                        ? 'QuickBooks Enterprise FSP Edition'
+                        : `QuickBooks Enterprise ${paymentObj.edition.charAt(0).toUpperCase() + paymentObj.edition.slice(1)} Edition`
+                    : undefined;
+
+                const res = await fetch('/api/allpay/checkout', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        amountUSD,
+                        email: formData.email,
+                        firstName: formData.firstName,
+                        lastName: formData.lastName,
+                        phone: formData.phone,
+                        planDetails,
+                        address: formData.address,
+                        city: formData.city,
+                        state: formData.state,
+                        zipCode: formData.zipCode,
+                        country: formData.country,
+                        companyName: formData.companyName,
+                        ein: formData.ein,
+                        clientSignatureBase64,
+                        agreedToTerms: agreedToTerms ? 'true' : 'false'
+                    })
+                });
+
+                if (!res.ok) {
+                    const errData = await res.json();
+                    throw new Error(errData.error || 'Failed to initiate AllPay checkout');
+                }
+
+                const data = await res.json();
+                if (data.redirectUrl) {
+                    // Same belt-and-braces as the Shopify branch: /payment-success can confirm
+                    // against AllPay directly if the callback is late. AllPay does put orderId
+                    // on the success URL, so this is only a fallback for a mangled return.
+                    try {
+                        if (data.localOrderId) {
+                            localStorage.setItem('allpayLocalOrderId', data.localOrderId);
+                        }
+                    } catch { /* private mode / storage disabled — the webhook still covers it */ }
+                    window.location.href = data.redirectUrl;
+                } else {
+                    setIsSubmittingShopify(false);
+                    throw new Error('Invalid response from AllPay checkout');
+                }
             } else if (paymentObj?.gateway === 'Shopify') {
                 setIsSubmittingShopify(true);
                 const amountUSD = paymentObj?.total ? paymentObj.total / 100 : 0;

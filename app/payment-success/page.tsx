@@ -43,6 +43,32 @@ export default function PaymentSuccessPage() {
       .catch((err) => console.error('Shopify sync fallback failed:', err))
   }, [gateway, orderIdParam])
 
+  // AllPayPayz fallback, same shape as the Shopify one above. AllPay puts orderId on the
+  // success URL it redirects to, so this normally has it from the query string; localStorage
+  // is the backstop. sync-order no-ops on a record already Completed, so this cannot
+  // double-report alongside the callback.
+  useEffect(() => {
+    if (gateway !== 'allpay') return
+
+    let localOrderId = orderIdParam
+    if (!localOrderId) {
+      try {
+        localOrderId = localStorage.getItem('allpayLocalOrderId')
+      } catch { /* storage unavailable */ }
+    }
+    if (!localOrderId) return
+
+    fetch('/api/allpay/sync-order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ localOrderId }),
+    })
+      .then(() => {
+        try { localStorage.removeItem('allpayLocalOrderId') } catch { /* ignore */ }
+      })
+      .catch((err) => console.error('AllPay sync fallback failed:', err))
+  }, [gateway, orderIdParam])
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
       <div className="bg-white shadow-xl rounded-2xl p-8 max-w-xl w-full text-center">

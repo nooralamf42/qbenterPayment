@@ -1,0 +1,235 @@
+/** AllPayPayz (allpaypayz.com) API v4 client.
+ *
+ *  A thin fetch wrapper rather than their `@allpaypayz/sdk` npm package, for the same reasons
+ *  app/lib/resend.ts is hand-written: this runs on Cloudflare Workers where a small bundle and
+ *  no Node-only dependencies matter, their SDK is alpha (v0.1.0, "breaking changes possible
+ *  before 1.0"), and the surface we need is four calls. The request/response shapes below are
+ *  taken from github.com/allpaypayz/allpaypayz-sdk-ts and verified against the live staging API.
+ *
+ *  Flow (the integration style AllPay themselves recommend): create an order, redirect the
+ *  customer to the `checkout_url` it returns, and confirm from the callback. Structurally the
+ *  same as the Shopify draft-order flow in app/lib/shopify.ts.
+ *
+ *  Docs: https://cabinet.allpaypayz.com/doc/v4/
+ */
+
+/** Read per call, never at module scope — process.env is not reliably populated at import time
+ *  on Workers, so a module-level read can capture undefined on a cold isolate. */
+function apiKey(): string | undefined {
+  return process.env.ALLPAY_API_KEY?.trim();
+}
+
+/** The key that signs inbound callbacks. AllPay call this the "secret key"; their SDK calls it
+ *  the sign key. Separate from the API key above. */
+function signKey(): string | undefined {
+  return process.env.ALLPAY_SECRET_KEY?.trim();
+}
+
+/** Staging and production are different hosts, and the demo API key is rejected outright by
+ *  production (`auth.required` / AUTH_APIKEY_FAILED). Defaults to staging on purpose: going
+ *  live is then a deliberate env change rather than something that happens by forgetting. */
+function baseUrl(): string {
+  return (process.env.ALLPAY_BASE_URL?.trim() || 'https://staging-api4.allpaypayz.com').replace(/\/$/, '');
+}
+
+export interface AllpayMoney {
+  /** Minor units — 23.00 USD is 2300. */
+  amount_minor: number;
+  currency: string;
+}
+
+export interface AllpayCustomer {
+  name?: string;
+  email?: string;
+  phone?: string;
+  /** Two-letter country code. */
+  country?: string;
+}
+
+export interface AllpayUrls {
+  success?: string;
+  error?: string;
+  back?: string;
+  callback?: string;
+}
+
+export type AllpayOrderStatus = 'pending' | 'completed' | 'cancelled' | 'expired';
+
+export type AllpayPaymentStatus =
+  | 'requires_action' | 'processing' | 'succeeded'
+  | 'failed' | 'cancelled' | 'refunded' | 'partially_refunded';
+
+export interface AllpayOrder {
+  id: string;
+  merchant_reference: string;
+  status: AllpayOrderStatus;
+  amount: AllpayMoney;
+  payment?: { id: string; status: AllpayPaymentStatus; status_reason?: string | null };
+  /** Where to send the customer. Absent means AllPay accepted the order but gave us nowhere
+   *  to redirect, which is a failure from our point of view. */
+  checkout_url?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AllpayResult<T> {
+  ok: boolean;
+  data?: T;
+  /** Human-readable reason, already flattened out of AllPay's error envelope. */
+  error?: string;
+  /** AllPay's own request id — quote it to their support when something is wrong. */
+  requestId?: string;
+}
+
+interface AllpayEnvelope<T> {
+  ok: boolean;
+  data?: T;
+  error?: { type: string; code: string; message: string; trace_id?: string };
+  request_id?: string;
+}
+
+async function request<T>(
+  method: 'GET' | 'POST',
+  path: string,
+  options: { body?: unknown; idempotencyKey?: string } = {},
+): Promise<AllpayResult<T>> {
+  const key = apiKey();
+  if (!key) return { ok: false, error: 'ALLPAY_API_KEY is not configured' };
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${key}`,
+    Accept: 'application/json',
+  };
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    // AllPay dedupe POSTs on this header: the same key replayed returns the original response
+    // rather than creating a second order. Matters because a customer double-clicking Pay, or
+    // our own retry, must not raise two orders for one purchase.
+    headers['Idempotency-Key'] = options.idempotencyKey ?? crypto.randomUUID();
+  }
+
+  try {
+    const res = await fetch(`${baseUrl()}${path}`, {
+      method,
+      headers,
+      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    });
+
+    const json = (await res.json().catch(() => null)) as AllpayEnvelope<T> | null;
+
+    if (!res.ok || !json?.ok) {
+      return {
+        ok: false,
+        error: json?.error?.message || json?.error?.code || `AllPay returned HTTP ${res.status}`,
+        requestId: json?.request_id,
+      };
+    }
+
+    return { ok: true, data: json.data, requestId: json.request_id };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Could not reach AllPay' };
+  }
+}
+
+export interface CreateAllpayOrderParams {
+  /** Our own order id. Unique per terminal — a repeat raises 409 conflict.duplicate_reference,
+   *  so pass the Mongo record id, never something like an email or a plan name. */
+  merchantReference: string;
+  amountUSD: number;
+  description?: string;
+  customer?: AllpayCustomer;
+  urls?: AllpayUrls;
+}
+
+/** Creates an order and returns it, including the `checkout_url` to redirect the customer to. */
+export async function createAllpayOrder(
+  params: CreateAllpayOrderParams,
+): Promise<AllpayResult<AllpayOrder>> {
+  return request<AllpayOrder>('POST', '/v4/orders', {
+    // Minor units, so round rather than truncate: 23.1 * 100 is 2309.999... in binary float.
+    body: {
+      merchant_reference: params.merchantReference,
+      amount: { amount_minor: Math.round(params.amountUSD * 100), currency: 'USD' },
+      ...(params.description ? { description: params.description } : {}),
+      ...(params.customer ? { customer: params.customer } : {}),
+      ...(params.urls ? { urls: params.urls } : {}),
+    },
+    // Tie idempotency to our own reference, so a retry of the same checkout is recognised even
+    // across process restarts, where a random key would not be.
+    idempotencyKey: `order-${params.merchantReference}`,
+  });
+}
+
+/** Looks an order up by the reference we gave it. The reconciliation path when a callback is
+ *  late or never arrives — the equivalent of /api/shopify/sync-order. */
+export async function findAllpayOrderByReference(
+  merchantReference: string,
+): Promise<AllpayResult<AllpayOrder>> {
+  return request<AllpayOrder>(
+    'GET',
+    `/v4/orders?merchant_reference=${encodeURIComponent(merchantReference)}`,
+  );
+}
+
+export type AllpayEventType =
+  | 'payment.succeeded' | 'payment.failed' | 'payment.cancelled'
+  | 'payment.refunded' | 'payment.partially_refunded'
+  | 'order.completed' | 'order.cancelled' | 'order.expired'
+  | 'refund.succeeded' | 'refund.failed'
+  | 'payout.succeeded' | 'payout.failed' | 'payout.cancelled'
+  | 'p2p.succeeded' | 'p2p.failed' | 'p2p.cancelled';
+
+export interface AllpayWebhookEvent {
+  type: AllpayEventType;
+  resource: AllpayOrder & Record<string, unknown>;
+  occurred_at?: string;
+}
+
+/** Reject deliveries older than this, to blunt replay. Matches AllPay's own SDK default. */
+const TOLERANCE_SECONDS = 300;
+
+/** Verifies the `Callback-Signature` header, which looks like `t=<unix>,v1=<hex>`:
+ *  HMAC-SHA256 of `<t>.<raw body>` keyed with the sign key, compared in constant time.
+ *
+ *  Must be given the EXACT bytes received — parse the body only after this returns true, since
+ *  re-serialising JSON changes whitespace and key order and would never match.
+ *
+ *  Uses Web Crypto rather than node:crypto so it runs unchanged on Workers. */
+export async function verifyAllpayCallback(
+  rawBody: string,
+  signatureHeader: string | null,
+): Promise<{ valid: boolean; reason?: string }> {
+  const secret = signKey();
+  if (!secret) return { valid: false, reason: 'ALLPAY_SECRET_KEY is not configured' };
+  if (!signatureHeader) return { valid: false, reason: 'Missing Callback-Signature header' };
+
+  const parts = Object.fromEntries(
+    signatureHeader.split(',').map((p) => {
+      const i = p.indexOf('=');
+      return [p.slice(0, i).trim(), p.slice(i + 1).trim()];
+    }),
+  ) as { t?: string; v1?: string };
+
+  if (!parts.t || !parts.v1) return { valid: false, reason: 'Malformed Callback-Signature' };
+
+  const ts = Number(parts.t);
+  if (!Number.isFinite(ts)) return { valid: false, reason: 'Malformed signature timestamp' };
+  if (Math.abs(Math.floor(Date.now() / 1000) - ts) > TOLERANCE_SECONDS) {
+    return { valid: false, reason: 'Signature timestamp outside tolerance' };
+  }
+
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+  );
+  const mac = await crypto.subtle.sign('HMAC', key, enc.encode(`${parts.t}.${rawBody}`));
+  const expected = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+  // Constant-time compare — a length check first, since the loop below assumes equal lengths.
+  const given = parts.v1.toLowerCase();
+  if (given.length !== expected.length) return { valid: false, reason: 'Invalid signature' };
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= given.charCodeAt(i) ^ expected.charCodeAt(i);
+
+  return diff === 0 ? { valid: true } : { valid: false, reason: 'Invalid signature' };
+}

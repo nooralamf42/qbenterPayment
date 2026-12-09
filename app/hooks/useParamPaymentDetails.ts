@@ -76,7 +76,7 @@ const useParamPaymentDetails = ({ noLinkRedirection, enableToast, noLoginRedir }
           serviceName: serviceItem ? serviceItem.name : 'Unknown Service',
           disc: parseInt(matchService[2], 36) / 100,
           total: parseInt(matchService[3], 36) / 100,
-          gateway: matchService[4] === 'GA' ? 'Authorize.net' : matchService[4] === 'GO' ? 'Online Payment' : matchService[4] === 'GAN' ? 'Antom' : matchService[4] === 'GM' ? 'MOR' : matchService[4] === 'GSHS' ? 'Shopify Subscription' : matchService[4] === 'GSH' ? 'Shopify' : matchService[4] === 'GPD' ? 'PayDollar' : matchService[4] === 'GT' || matchService[4] === 'GS' ? 'Stripe' : 'Authorize.net',
+          gateway: matchService[4] === 'GA' ? 'Authorize.net' : matchService[4] === 'GO' ? 'Online Payment' : matchService[4] === 'GAN' ? 'Antom' : matchService[4] === 'GM' ? 'MOR' : matchService[4] === 'GSHS' ? 'Shopify Subscription' : matchService[4] === 'GSH' ? 'Shopify' : matchService[4] === 'GAZ' ? 'AllPay' : matchService[4] === 'GPD' ? 'PayDollar' : matchService[4] === 'GT' || matchService[4] === 'GS' ? 'Stripe' : 'Authorize.net',
           time: Date.now()
         };
       } else if (match) {
@@ -87,7 +87,7 @@ const useParamPaymentDetails = ({ noLinkRedirection, enableToast, noLoginRedir }
           year: parseInt(match[3], 36),
           disc: parseInt(match[4], 36) / 100,
           total: parseInt(match[5], 36) / 100,
-          gateway: match[6] === 'GA' ? 'Authorize.net' : match[6] === 'GO' ? 'Online Payment' : match[6] === 'GAN' ? 'Antom' : match[6] === 'GM' ? 'MOR' : match[6] === 'GSHS' ? 'Shopify Subscription' : match[6] === 'GSH' ? 'Shopify' : match[6] === 'GPD' ? 'PayDollar' : match[6] === 'GT' || match[6] === 'GS' ? 'Stripe' : 'Authorize.net',
+          gateway: match[6] === 'GA' ? 'Authorize.net' : match[6] === 'GO' ? 'Online Payment' : match[6] === 'GAN' ? 'Antom' : match[6] === 'GM' ? 'MOR' : match[6] === 'GSHS' ? 'Shopify Subscription' : match[6] === 'GSH' ? 'Shopify' : match[6] === 'GAZ' ? 'AllPay' : match[6] === 'GPD' ? 'PayDollar' : match[6] === 'GT' || match[6] === 'GS' ? 'Stripe' : 'Authorize.net',
           time: Date.now()
         };
       } else if (decodedString.startsWith('{')) {

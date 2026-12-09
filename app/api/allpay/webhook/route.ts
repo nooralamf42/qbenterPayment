@@ -1,0 +1,134 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { ObjectId } from 'mongodb';
+import { connectToDatabase } from '@/app/lib/mongodb';
+import { verifyAllpayCallback, type AllpayWebhookEvent } from '@/app/lib/allpay';
+import { sendPaymentNotificationEmail } from '@/app/lib/paymentNotification';
+
+/** AllPayPayz callbacks. Set as `urls.callback` on every order we create, so there is nothing
+ *  to configure in their dashboard.
+ *
+ *  Signature: `Callback-Signature: t=<unix>,v1=<hex>` over `<t>.<raw body>` with the secret key.
+ *  Verified before the body is parsed — see verifyAllpayCallback.
+ *
+ *  AllPay cannot reach localhost, so this only ever fires against the deployed site. */
+
+/** Terminal states we act on. `order.completed` and `payment.succeeded` both mean paid: AllPay
+ *  may send either or both for one purchase, so the handler is written to be idempotent rather
+ *  than assuming which arrives. */
+const PAID_EVENTS = new Set(['order.completed', 'payment.succeeded']);
+const FAILED_EVENTS = new Set(['payment.failed', 'order.expired']);
+const CANCELLED_EVENTS = new Set(['payment.cancelled', 'order.cancelled']);
+
+export async function POST(req: NextRequest) {
+  try {
+    // Must verify against the exact bytes received, so read the raw body before parsing.
+    const rawBody = await req.text();
+    const signature = req.headers.get('callback-signature');
+
+    const check = await verifyAllpayCallback(rawBody, signature);
+    if (!check.valid) {
+      console.error('[AllPay Webhook] Rejected:', check.reason);
+      // 401 rather than 200: a genuine delivery we cannot verify should be retried, not
+      // silently swallowed. Only a configuration fault produces this.
+      return NextResponse.json({ error: check.reason }, { status: 401 });
+    }
+
+    const event = JSON.parse(rawBody) as AllpayWebhookEvent;
+    const reference = event.resource?.merchant_reference;
+
+    if (!reference || !ObjectId.isValid(reference)) {
+      console.warn('[AllPay Webhook] No usable merchant_reference on', event.type, reference);
+      // 200: the reference belongs to something this app did not create, and retrying can
+      // never fix that.
+      return NextResponse.json({ ok: true, ignored: 'unknown merchant_reference' });
+    }
+
+    const { db } = await connectToDatabase();
+    const record = await db.collection('admindata').findOne({ _id: new ObjectId(reference) });
+
+    if (!record) {
+      console.warn('[AllPay Webhook] No admindata row for', reference);
+      return NextResponse.json({ ok: true, ignored: 'no matching record' });
+    }
+
+    if (PAID_EVENTS.has(event.type)) {
+      if (record.status === 'Completed') {
+        return NextResponse.json({ ok: true, alreadyCompleted: true });
+      }
+
+      // What AllPay says was actually taken, not what we asked for. Minor units.
+      const amountPaid =
+        typeof event.resource?.amount?.amount_minor === 'number'
+          ? event.resource.amount.amount_minor / 100
+          : Number(record.amountUSD);
+
+      await db.collection('admindata').updateOne(
+        { _id: new ObjectId(reference) },
+        {
+          $set: {
+            status: 'Completed',
+            fsOrderReference: `ALLPAY-${event.resource.id}`,
+            fsOrderId: event.resource.id,
+            allpayPaymentId: event.resource.payment?.id,
+            gateway: record.paymentGateway || 'AllPay',
+            paidAt: new Date(),
+            amountUSD: amountPaid,
+            updatedAt: new Date(),
+          },
+        },
+      );
+
+      console.log('[AllPay Webhook] Order marked Completed:', reference);
+
+      await sendPaymentNotificationEmail({
+        gatewayLabel: 'AllPay',
+        customerName: `${record.firstName || ''} ${record.lastName || ''}`.trim() || 'Unknown',
+        email: record.email,
+        phone: record.phone,
+        companyName: record.companyName,
+        address: record.address,
+        city: record.city,
+        state: record.state,
+        zipCode: record.zipCode,
+        country: record.country,
+        planDetails: record.planDetails,
+        amountUSD: amountPaid,
+        transactionId: event.resource.id,
+        transactionIdLabel: 'AllPay order',
+      });
+
+      return NextResponse.json({ ok: true, status: 'Completed' });
+    }
+
+    if (FAILED_EVENTS.has(event.type) || CANCELLED_EVENTS.has(event.type)) {
+      // Recorded rather than left at Pending, so the admin list distinguishes "customer walked
+      // away" from "still in progress". Never downgrades a Completed row: a refund event would
+      // otherwise wipe the record of a payment that genuinely happened.
+      if (record.status === 'Completed') {
+        return NextResponse.json({ ok: true, ignored: 'already completed' });
+      }
+
+      await db.collection('admindata').updateOne(
+        { _id: new ObjectId(reference) },
+        {
+          $set: {
+            status: CANCELLED_EVENTS.has(event.type) ? 'Cancelled' : 'Failed',
+            failureReason: event.resource.payment?.status_reason || event.type,
+            allpayPaymentId: event.resource.payment?.id,
+            updatedAt: new Date(),
+          },
+        },
+      );
+
+      console.log(`[AllPay Webhook] ${event.type} recorded for`, reference);
+      return NextResponse.json({ ok: true, status: event.type });
+    }
+
+    // Refunds and the payout/p2p families are acknowledged but not acted on — this app does not
+    // issue them, and a non-2xx would make AllPay retry an event that can never be handled.
+    return NextResponse.json({ ok: true, ignored: event.type });
+  } catch (err: any) {
+    console.error('[AllPay Webhook] Error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
+}
