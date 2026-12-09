@@ -63,7 +63,7 @@ export async function renderInvoicePdf(data: InvoiceData): Promise<Uint8Array> {
   if (!drewLogo) page.drawText('QB ENTERPRISE', { x: left, y: height - 58, size: 18, font: bold, color: DARK });
 
   page.drawText('QB Enterprise', { x: right - bold.widthOfTextAtSize('QB Enterprise', 10), y: height - 42, size: 10, font: bold, color: DARK });
-  for (const [i, line] of ['4650 S Hampton Rd, Suite 102, Dallas, TX 75232', 'contact@qbenterprise.us  |  (888) 829-8848'].entries()) {
+  for (const [i, line] of ['4650 S Hampton Rd, Suite 102, Dallas, TX 75232', 'billing@quickbooks-solutions.com  |  (888) 829-8848'].entries()) {
     page.drawText(line, { x: right - regular.widthOfTextAtSize(line, 8), y: height - 55 - i * 11, size: 8, font: regular, color: GRAY });
   }
   page.drawLine({ start: { x: left, y: height - 88 }, end: { x: right, y: height - 88 }, thickness: 0.7, color: RULE });
@@ -117,7 +117,7 @@ export async function renderInvoicePdf(data: InvoiceData): Promise<Uint8Array> {
   page.drawText(total, { x: right - bold.widthOfTextAtSize(total, 16) - 8, y: y - 14, size: 16, font: bold, color: GREEN });
 
   // --- Footer ---
-  const note = 'Thank you for your payment. This invoice was generated automatically and is valid without a signature. For questions or a copy for your records, contact contact@qbenterprise.us.';
+  const note = 'Thank you for your payment. This invoice was generated automatically and is valid without a signature. For questions or a copy for your records, contact billing@quickbooks-solutions.com.';
   wrap(note, regular, 8.5, right - left).forEach((l, i) => page.drawText(l, { x: left, y: 70 - i * 11, size: 8.5, font: regular, color: GRAY }));
 
   return pdf.save();

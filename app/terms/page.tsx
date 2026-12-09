@@ -15,7 +15,7 @@ export default function TermsAndConditions() {
            <div className="text-sm text-zinc-500 text-left md:text-right">
              <div className="font-semibold text-zinc-900">QB Enterprise</div>
              <div>4650 S Hampton Rd, Suite 102, Dallas, TX 75232</div>
-             <div>contact@qbenterprise.us</div>
+             <div>billing@quickbooks-solutions.com</div>
            </div>
         </div>
 
@@ -183,7 +183,7 @@ export default function TermsAndConditions() {
              <address className="not-italic mt-4 bg-zinc-50 p-5 rounded-xl border border-zinc-100 shadow-xs">
                <strong className="block text-zinc-900 text-lg mb-2">QB Enterprise</strong>
                <div className="flex flex-col gap-1 text-zinc-700">
-                 <div>Email: <a href="mailto:contact@qbenterprise.us" className="text-[#2ca01c] font-medium hover:underline">contact@qbenterprise.us</a></div>
+                 <div>Email: <a href="mailto:billing@quickbooks-solutions.com" className="text-[#2ca01c] font-medium hover:underline">billing@quickbooks-solutions.com</a></div>
                  <div>Phone: <a href="tel:+18888298848" className="text-zinc-700 hover:text-zinc-900">(888) 829 8848</a></div>
                  <div>Address: 4650 S Hampton Rd, Suite 102, Dallas, TX 75232</div>
                </div>
