@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { connectToDatabase } from '@/app/lib/mongodb';
-import { verifyAllpayCallback, type AllpayWebhookEvent } from '@/app/lib/allpay';
+import { verifyAllpayCallback, formatAllpayCardLabel, type AllpayWebhookEvent } from '@/app/lib/allpay';
 import { sendPaymentNotificationEmail } from '@/app/lib/paymentNotification';
 
 /** AllPayPayz callbacks. Set as `urls.callback` on every order we create, so there is nothing
@@ -73,6 +73,12 @@ export async function POST(req: NextRequest) {
             gateway: record.paymentGateway || 'AllPay',
             paidAt: new Date(),
             amountUSD: amountPaid,
+            cardType: event.resource.payment?.card_brand ?? undefined,
+            cardLast4: event.resource.payment?.card_last4 ?? undefined,
+            paymentMethodLabel: formatAllpayCardLabel(
+              event.resource.payment?.card_brand,
+              event.resource.payment?.card_last4,
+            ),
             updatedAt: new Date(),
           },
         },

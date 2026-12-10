@@ -64,7 +64,15 @@ export interface AllpayOrder {
   merchant_reference: string;
   status: AllpayOrderStatus;
   amount: AllpayMoney;
-  payment?: { id: string; status: AllpayPaymentStatus; status_reason?: string | null };
+  payment?: {
+    id: string;
+    status: AllpayPaymentStatus;
+    status_reason?: string | null;
+    /** Card details AllPay returns on the payment. Recorded so an AllPay row shows the same
+     *  "Visa ending in 4242" as a Shopify one — the admin list and the receipt both use it. */
+    card_brand?: string | null;
+    card_last4?: string | null;
+  };
   /** Where to send the customer. Absent means AllPay accepted the order but gave us nowhere
    *  to redirect, which is a failure from our point of view. */
   checkout_url?: string;
@@ -232,4 +240,11 @@ export async function verifyAllpayCallback(
   for (let i = 0; i < expected.length; i++) diff |= given.charCodeAt(i) ^ expected.charCodeAt(i);
 
   return diff === 0 ? { valid: true } : { valid: false, reason: 'Invalid signature' };
+}
+
+/** "Visa ending in 4242" from AllPay's card fields, matching formatCardLabel() in shopify.ts so
+ *  both gateways render identically in the admin list and on receipts. */
+export function formatAllpayCardLabel(brand?: string | null, last4?: string | null): string {
+  if (!last4) return 'Card on file';
+  return `${brand || 'Card'} ending in ${last4}`;
 }

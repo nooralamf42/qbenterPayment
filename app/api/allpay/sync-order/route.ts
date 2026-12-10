@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { connectToDatabase } from '@/app/lib/mongodb';
-import { findAllpayOrderByReference } from '@/app/lib/allpay';
+import { findAllpayOrderByReference, formatAllpayCardLabel } from '@/app/lib/allpay';
 import { sendPaymentNotificationEmail } from '@/app/lib/paymentNotification';
 
 /** Asks AllPay directly whether an order was paid, instead of waiting for the callback.
@@ -54,6 +54,12 @@ export async function POST(req: NextRequest) {
           gateway: record.paymentGateway || 'AllPay',
           paidAt: new Date(),
           amountUSD: amountPaid,
+          cardType: order.payment?.card_brand ?? undefined,
+          cardLast4: order.payment?.card_last4 ?? undefined,
+          paymentMethodLabel: formatAllpayCardLabel(
+            order.payment?.card_brand,
+            order.payment?.card_last4,
+          ),
           updatedAt: new Date(),
         },
       },
