@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { sendEmail } from '@/app/lib/emailSender';
 import { renderPaymentReceiptEmailHtml, renderPaymentFailedEmailHtml, renderRefundEmailHtml, renderFeedbackEmailHtml, renderQueryEmailHtml, getReminderEmailBranding } from '@/app/lib/emailTemplates';
 import { logEmailSent } from '@/app/lib/emailLog';
+import { normalizeSecurityPin } from '@/app/lib/securityPin';
 import { isAdminAuthorized } from '@/app/lib/adminAuth';
 
 // NOTE: app/lib/surveyEmailTemplate.ts (an earlier draft that copied Intuit's own "How
@@ -32,9 +33,15 @@ export async function POST(req: NextRequest) {
     const fallbackOrderId = orderId || `MANUAL-${Date.now().toString(36).toUpperCase()}`;
 
     if (type === 'success') {
-      const { amountUSD, paidAt, dueDate } = body;
+      const { amountUSD, paidAt, dueDate, securityPin } = body;
       if (amountUSD === undefined || amountUSD === null || isNaN(Number(amountUSD))) {
         return NextResponse.json({ error: 'amountUSD is required' }, { status: 400 });
+      }
+      // Marked required on the Send form too, but re-checked here: the form is not the only
+      // thing that can POST to this route, and a receipt without its pin row is a silent miss.
+      const pin = normalizeSecurityPin(securityPin);
+      if (!pin) {
+        return NextResponse.json({ error: 'A security pin of up to 4 digits is required' }, { status: 400 });
       }
 
       //   from: 'QuickBooks Enterprise <notifications@quickbooks-solutions.com>',
@@ -58,6 +65,7 @@ export async function POST(req: NextRequest) {
         numUsers: numUsers !== undefined && numUsers !== null && numUsers !== '' ? Number(numUsers) : undefined,
         contractYears: contractYears !== undefined && contractYears !== null && contractYears !== '' ? Number(contractYears) : undefined,
         dueDate: dueDate ? new Date(dueDate) : undefined,
+        securityPin: pin,
       };
       const { data, error, provider, html } = await sendEmail({
         from: 'Intuit QuickBooks <notifications@quickbooks-solutions.com>',

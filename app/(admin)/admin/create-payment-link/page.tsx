@@ -30,6 +30,7 @@ import {
   MailWarning,
   MessageSquare
 } from 'lucide-react'
+import { SECURITY_PIN_MAX_DIGITS } from '@/app/lib/securityPin'
 
 function formatDateMMDDYYYY(input: Date | string | number, timeZone?: string): string {
   const isBareIsoDate = typeof input === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input);
@@ -241,6 +242,7 @@ export default function QuickBooksPaymentLinkCreator() {
     paymentMethodLabel: '',
     licenseNumber: '',
     productNumber: '',
+    securityPin: '',
     amountUSD: '',
     paidAt: getTodayDateString('America/New_York'),
     amountDueUSD: '',
@@ -475,6 +477,7 @@ export default function QuickBooksPaymentLinkCreator() {
         payload.paidAt = emailForm.paidAt
         payload.licenseNumber = emailForm.licenseNumber
         payload.productNumber = emailForm.productNumber
+        payload.securityPin = emailForm.securityPin
         payload.dueDate = emailForm.receiptDueDate
       } else if (emailType === 'refund') {
         payload.refundAmountUSD = emailForm.refundAmountUSD
@@ -2352,6 +2355,20 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
                         onChange={(e) => updateEmailForm('productNumber', e.target.value)}
                         placeholder="e.g. 962-891"
                         className="flex h-10 w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-800 shadow-xs focus:outline-none focus:ring-2 focus:ring-[#2ca01c]/30 focus:border-[#2ca01c]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block mb-1.5 font-semibold text-xs text-zinc-900">Security Pin *</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        required
+                        maxLength={SECURITY_PIN_MAX_DIGITS}
+                        value={emailForm.securityPin}
+                        onChange={(e) => updateEmailForm('securityPin', e.target.value.replace(/\D/g, '').slice(0, SECURITY_PIN_MAX_DIGITS))}
+                        placeholder="e.g. 4821"
+                        className="flex h-10 w-full rounded-md border border-[#2ca01c] bg-white px-3 py-2 text-sm text-zinc-800 shadow-xs focus:outline-none focus:ring-2 focus:ring-[#2ca01c]/30 font-semibold"
                       />
                     </div>
                   </>

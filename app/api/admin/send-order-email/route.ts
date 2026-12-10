@@ -4,6 +4,7 @@ import { ObjectId } from 'mongodb';
 import { sendEmail } from '@/app/lib/emailSender';
 import { renderPaymentReceiptEmailHtml, renderPaymentFailedEmailHtml } from '@/app/lib/emailTemplates';
 import { logEmailSent } from '@/app/lib/emailLog';
+import { generateSecurityPin, normalizeSecurityPin } from '@/app/lib/securityPin';
 import { isAdminAuthorized } from '@/app/lib/adminAuth';
 
 export async function POST(req: NextRequest) {
@@ -43,6 +44,13 @@ export async function POST(req: NextRequest) {
       //   to: record.email,
       //   subject: 'We received your QuickBooks Enterprise payment!',
       //   html: renderPaymentReceiptEmailHtml({ ... }),
+      // One pin per order: generated the first time a receipt goes out and kept on the record.
+      // A resend has to show the customer the pin they already have, not mint a second one.
+      let pin = normalizeSecurityPin(record.securityPin);
+      if (!pin) {
+        pin = generateSecurityPin();
+        await db.collection('admindata').updateOne({ _id: record._id }, { $set: { securityPin: pin } });
+      }
       const receiptData = {
         customerName,
         toEmail: record.email,
@@ -54,6 +62,7 @@ export async function POST(req: NextRequest) {
         planDetails: record.planDetails,
         licenseNumber: record.licenseNumber || undefined,
         productNumber: record.productNumber || undefined,
+        securityPin: pin,
       };
       const { data, error, provider, html } = await sendEmail({
         from: 'QuickBooks Enterprise <notifications@quickbooks-solutions.com>',
