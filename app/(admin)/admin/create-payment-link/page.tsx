@@ -1827,6 +1827,14 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
                                   💳 {log.paymentGateway}
                                 </div>
                               )}
+                              {/* The card the customer actually paid with. Captured by every
+                                  gateway's webhook/sync but previously never shown here, so a
+                                  completed payment looked like it had no card details at all. */}
+                              {(log.paymentMethodLabel || log.cardLast4) && (
+                                <div className="text-[10px] text-zinc-500 mt-1 font-medium">
+                                  {log.paymentMethodLabel || `${log.cardType || 'Card'} ending in ${log.cardLast4}`}
+                                </div>
+                              )}
                             </td>
 
                             <td className="py-4 px-4 align-top whitespace-nowrap">
@@ -2029,6 +2037,17 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
                             <div>
                               <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Gateway</p>
                               <p className="font-medium text-zinc-800">{selectedLog.paymentGateway || 'Authorize.net'}</p>
+                            </div>
+
+                            {/* Only the brand and last four are ever stored — the full number,
+                                expiry and CVC never reach this application, since the customer
+                                enters them on the gateway's own hosted form. */}
+                            <div>
+                              <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Card</p>
+                              <p className="font-medium text-zinc-800">
+                                {selectedLog.paymentMethodLabel
+                                  || (selectedLog.cardLast4 ? `${selectedLog.cardType || 'Card'} ending in ${selectedLog.cardLast4}` : 'Not recorded')}
+                              </p>
                             </div>
                           </div>
                         </div>
