@@ -125,12 +125,20 @@ export async function POST(req: NextRequest) {
       }
 
       // A customer who backs out of the hosted page still produces order.failed — AllPay sends
-      // no order.cancelled at all, and the only thing separating the two is payment_status on
-      // the resource. Going by event type alone files every cancellation as a failed card, so
-      // the admin list would show declines to chase that were really customers changing their
-      // mind. Confirmed on staging: cardholder "cancelled" gives order.failed with
-      // payment_status "cancelled", while "refused" gives payment_status "failed".
-      const paymentStatus = event.resource.payment_status || event.resource.payment?.status;
+      // no order.cancelled at all. Going by event type alone files every cancellation as a
+      // failed card, so the admin list would show declines to chase that were really customers
+      // changing their mind.
+      //
+      // The distinction lives on the PAYMENT, and has to be fetched. payment_status is on the
+      // REST order but not on the webhook's own resource, which carries only payment_id — so
+      // reading it off the event yields undefined and quietly files everything as Failed.
+      // Confirmed on staging: cardholder "refused" gives a payment of status "failed",
+      // "cancelled" gives status "cancelled", and both arrive as order.failed.
+      const failedPaymentId = event.resource.payment_id || event.resource.payment?.id;
+      const failedPayment = failedPaymentId
+        ? (await getAllpayPayment(failedPaymentId)).data
+        : undefined;
+      const paymentStatus = failedPayment?.status;
       const cancelled = CANCELLED_EVENTS.has(event.type) || paymentStatus === 'cancelled';
 
       await db.collection('admindata').updateOne(
@@ -138,8 +146,8 @@ export async function POST(req: NextRequest) {
         {
           $set: {
             status: cancelled ? 'Cancelled' : 'Failed',
-            failureReason: event.resource.payment?.status_reason || paymentStatus || event.type,
-            allpayPaymentId: event.resource.payment_id || event.resource.payment?.id,
+            failureReason: failedPayment?.status_reason || paymentStatus || event.type,
+            allpayPaymentId: failedPaymentId,
             updatedAt: new Date(),
           },
         },
