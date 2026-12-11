@@ -124,19 +124,33 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, ignored: 'already completed' });
       }
 
+      // A customer who backs out of the hosted page still produces order.failed — AllPay sends
+      // no order.cancelled at all, and the only thing separating the two is payment_status on
+      // the resource. Going by event type alone files every cancellation as a failed card, so
+      // the admin list would show declines to chase that were really customers changing their
+      // mind. Confirmed on staging: cardholder "cancelled" gives order.failed with
+      // payment_status "cancelled", while "refused" gives payment_status "failed".
+      const paymentStatus = event.resource.payment_status || event.resource.payment?.status;
+      const cancelled = CANCELLED_EVENTS.has(event.type) || paymentStatus === 'cancelled';
+
       await db.collection('admindata').updateOne(
         { _id: new ObjectId(reference) },
         {
           $set: {
-            status: CANCELLED_EVENTS.has(event.type) ? 'Cancelled' : 'Failed',
-            failureReason: event.resource.payment?.status_reason || event.type,
+            status: cancelled ? 'Cancelled' : 'Failed',
+            failureReason: event.resource.payment?.status_reason || paymentStatus || event.type,
             allpayPaymentId: event.resource.payment_id || event.resource.payment?.id,
             updatedAt: new Date(),
           },
         },
       );
 
-      console.log(`[AllPay Webhook] ${event.type} recorded for`, reference);
+      console.log(
+        `[AllPay Webhook] ${event.type} (${paymentStatus ?? 'no payment status'}) recorded as`,
+        cancelled ? 'Cancelled' : 'Failed',
+        'for',
+        reference,
+      );
       return NextResponse.json({ ok: true, status: event.type });
     }
 
