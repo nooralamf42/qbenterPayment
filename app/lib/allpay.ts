@@ -53,7 +53,11 @@ export interface AllpayUrls {
   callback?: string;
 }
 
-export type AllpayOrderStatus = 'pending' | 'completed' | 'cancelled' | 'expired';
+/** Verified against the live staging API and their OpenAPI spec — NOT the SDK's types, which
+ *  claim 'completed'. A paid order comes back as 'succeeded'; the events are order.succeeded /
+ *  order.failed / order.expired, with no order.completed at all. */
+export type AllpayOrderStatus =
+  | 'pending' | 'succeeded' | 'failed' | 'cancelled' | 'expired';
 
 export type AllpayPaymentStatus =
   | 'requires_action' | 'processing' | 'succeeded'
@@ -64,12 +68,15 @@ export interface AllpayOrder {
   merchant_reference: string;
   status: AllpayOrderStatus;
   amount: AllpayMoney;
+  /** Flat on the order, despite the SDK describing a nested `payment` object. Card details are
+   *  NOT here — fetch the payment with getAllpayPayment() for those. */
+  payment_status?: AllpayPaymentStatus;
+  payment_id?: string;
+  /** Kept for callbacks that may carry the nested shape the SDK describes. */
   payment?: {
-    id: string;
-    status: AllpayPaymentStatus;
+    id?: string;
+    status?: AllpayPaymentStatus;
     status_reason?: string | null;
-    /** Card details AllPay returns on the payment. Recorded so an AllPay row shows the same
-     *  "Visa ending in 4242" as a Shopify one — the admin list and the receipt both use it. */
     card_brand?: string | null;
     card_last4?: string | null;
   };
@@ -168,6 +175,21 @@ export async function createAllpayOrder(
   });
 }
 
+export interface AllpayPayment {
+  id: string;
+  status: AllpayPaymentStatus;
+  status_reason?: string | null;
+  card_brand?: string | null;
+  card_last4?: string | null;
+  gateway_transaction_id?: string;
+}
+
+/** Fetches a payment, which is where the card details live — the order carries only
+ *  payment_id. Used after a success so the admin row shows the card, like Shopify's does. */
+export async function getAllpayPayment(id: string): Promise<AllpayResult<AllpayPayment>> {
+  return request<AllpayPayment>('GET', `/v4/payments/${encodeURIComponent(id)}`);
+}
+
 /** Looks an order up by the reference we gave it. The reconciliation path when a callback is
  *  late or never arrives — the equivalent of /api/shopify/sync-order. */
 export async function findAllpayOrderByReference(
@@ -179,13 +201,13 @@ export async function findAllpayOrderByReference(
   );
 }
 
+/** Taken from their OpenAPI spec. Note there is no order.completed or order.cancelled. */
 export type AllpayEventType =
+  | 'order.pending' | 'order.succeeded' | 'order.failed' | 'order.expired'
+  | 'payment.pending' | 'payment.processing' | 'payment.requires_action'
   | 'payment.succeeded' | 'payment.failed' | 'payment.cancelled'
   | 'payment.refunded' | 'payment.partially_refunded'
-  | 'order.completed' | 'order.cancelled' | 'order.expired'
-  | 'refund.succeeded' | 'refund.failed'
-  | 'payout.succeeded' | 'payout.failed' | 'payout.cancelled'
-  | 'p2p.succeeded' | 'p2p.failed' | 'p2p.cancelled';
+  | 'refund.pending' | 'refund.succeeded' | 'refund.failed';
 
 export interface AllpayWebhookEvent {
   type: AllpayEventType;

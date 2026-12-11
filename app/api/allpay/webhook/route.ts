@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { connectToDatabase } from '@/app/lib/mongodb';
-import { verifyAllpayCallback, formatAllpayCardLabel, type AllpayWebhookEvent } from '@/app/lib/allpay';
+import { verifyAllpayCallback, getAllpayPayment, formatAllpayCardLabel, type AllpayWebhookEvent } from '@/app/lib/allpay';
 import { sendPaymentNotificationEmail } from '@/app/lib/paymentNotification';
 
 /** AllPayPayz callbacks. Set as `urls.callback` on every order we create, so there is nothing
@@ -12,11 +12,12 @@ import { sendPaymentNotificationEmail } from '@/app/lib/paymentNotification';
  *
  *  AllPay cannot reach localhost, so this only ever fires against the deployed site. */
 
-/** Terminal states we act on. `order.completed` and `payment.succeeded` both mean paid: AllPay
- *  may send either or both for one purchase, so the handler is written to be idempotent rather
- *  than assuming which arrives. */
-const PAID_EVENTS = new Set(['order.completed', 'payment.succeeded']);
-const FAILED_EVENTS = new Set(['payment.failed', 'order.expired']);
+/** Terminal states we act on. Taken from AllPay's OpenAPI spec and confirmed against staging —
+ *  NOT from their SDK's types, which name an `order.completed` that the API never sends.
+ *  Both order.succeeded and payment.succeeded mean paid; AllPay may send either or both for one
+ *  purchase, so the handler is idempotent rather than assuming which arrives. */
+const PAID_EVENTS = new Set(['order.succeeded', 'payment.succeeded']);
+const FAILED_EVENTS = new Set(['order.failed', 'order.expired', 'payment.failed']);
 const CANCELLED_EVENTS = new Set(['payment.cancelled', 'order.cancelled']);
 
 export async function POST(req: NextRequest) {
@@ -62,6 +63,10 @@ export async function POST(req: NextRequest) {
           ? event.resource.amount.amount_minor / 100
           : Number(record.amountUSD);
 
+      // Card details live on the payment, not the order, so fetch it when we have an id.
+      const paymentId = event.resource.payment_id || event.resource.payment?.id;
+      const payment = paymentId ? (await getAllpayPayment(paymentId)).data : undefined;
+
       await db.collection('admindata').updateOne(
         { _id: new ObjectId(reference) },
         {
@@ -69,16 +74,13 @@ export async function POST(req: NextRequest) {
             status: 'Completed',
             fsOrderReference: `ALLPAY-${event.resource.id}`,
             fsOrderId: event.resource.id,
-            allpayPaymentId: event.resource.payment?.id,
+            allpayPaymentId: paymentId,
             gateway: record.paymentGateway || 'AllPay',
             paidAt: new Date(),
             amountUSD: amountPaid,
-            cardType: event.resource.payment?.card_brand ?? undefined,
-            cardLast4: event.resource.payment?.card_last4 ?? undefined,
-            paymentMethodLabel: formatAllpayCardLabel(
-              event.resource.payment?.card_brand,
-              event.resource.payment?.card_last4,
-            ),
+            cardType: payment?.card_brand ?? undefined,
+            cardLast4: payment?.card_last4 ?? undefined,
+            paymentMethodLabel: formatAllpayCardLabel(payment?.card_brand, payment?.card_last4),
             updatedAt: new Date(),
           },
         },
@@ -120,7 +122,7 @@ export async function POST(req: NextRequest) {
           $set: {
             status: CANCELLED_EVENTS.has(event.type) ? 'Cancelled' : 'Failed',
             failureReason: event.resource.payment?.status_reason || event.type,
-            allpayPaymentId: event.resource.payment?.id,
+            allpayPaymentId: event.resource.payment_id || event.resource.payment?.id,
             updatedAt: new Date(),
           },
         },

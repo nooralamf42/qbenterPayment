@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { connectToDatabase } from '@/app/lib/mongodb';
-import { findAllpayOrderByReference, formatAllpayCardLabel } from '@/app/lib/allpay';
+import { findAllpayOrderByReference, getAllpayPayment, formatAllpayCardLabel } from '@/app/lib/allpay';
 import { sendPaymentNotificationEmail } from '@/app/lib/paymentNotification';
 
 /** Asks AllPay directly whether an order was paid, instead of waiting for the callback.
@@ -34,9 +34,18 @@ export async function POST(req: NextRequest) {
     }
 
     const order = result.data;
-    if (order.status !== 'completed') {
+    // 'succeeded' is what the live API returns for a paid order; their SDK's types say
+    // 'completed', which never appears. Both accepted so a contract change cannot silently
+    // strand a real payment at Pending.
+    // Compared as a string: 'completed' is not in the union, but accepting it costs nothing
+    // and guards against their contract moving back towards what the SDK describes.
+    if (order.status !== 'succeeded' && (order.status as string) !== 'completed') {
       return NextResponse.json({ status: 'pending', allpayStatus: order.status });
     }
+
+    // Card details are on the payment, not the order.
+    const paymentId = order.payment_id || order.payment?.id;
+    const payment = paymentId ? (await getAllpayPayment(paymentId)).data : undefined;
 
     const amountPaid =
       typeof order.amount?.amount_minor === 'number'
@@ -50,16 +59,13 @@ export async function POST(req: NextRequest) {
           status: 'Completed',
           fsOrderReference: `ALLPAY-${order.id}`,
           fsOrderId: order.id,
-          allpayPaymentId: order.payment?.id,
+          allpayPaymentId: paymentId,
           gateway: record.paymentGateway || 'AllPay',
           paidAt: new Date(),
           amountUSD: amountPaid,
-          cardType: order.payment?.card_brand ?? undefined,
-          cardLast4: order.payment?.card_last4 ?? undefined,
-          paymentMethodLabel: formatAllpayCardLabel(
-            order.payment?.card_brand,
-            order.payment?.card_last4,
-          ),
+          cardType: payment?.card_brand ?? undefined,
+          cardLast4: payment?.card_last4 ?? undefined,
+          paymentMethodLabel: formatAllpayCardLabel(payment?.card_brand, payment?.card_last4),
           updatedAt: new Date(),
         },
       },
