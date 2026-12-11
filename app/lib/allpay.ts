@@ -154,6 +154,26 @@ export interface CreateAllpayOrderParams {
   description?: string;
   customer?: AllpayCustomer;
   urls?: AllpayUrls;
+  /** How long the hosted checkout stays valid, in seconds. Defaults to ALLPAY_CHECKOUT_LIFETIME_SECONDS. */
+  lifetimeSeconds?: number;
+}
+
+/** How long a hosted checkout stays open when nothing else is specified.
+ *
+ *  This MUST be sent. AllPay's spec documents `lifetime_seconds` as "default 600, minimum 600",
+ *  but omitting it makes the order come back with `lifetime_seconds: 0` and `expires_at` equal to
+ *  `created_at` — born expired. The customer then has only the few seconds before the sweeper
+ *  runs, and a slower one is sent to a dead page with their money untaken. An hour is well
+ *  inside the documented maximum (680400, about 7.9 days) and leaves room for a customer who
+ *  starts the checkout and finishes it after a distraction. */
+const DEFAULT_CHECKOUT_LIFETIME_SECONDS = 3600;
+
+function checkoutLifetimeSeconds(): number {
+  const raw = Number(process.env.ALLPAY_CHECKOUT_LIFETIME_SECONDS);
+  // Below their stated minimum the order is useless, so an unusable override is ignored
+  // rather than honoured into another batch of dead-on-arrival checkouts.
+  if (Number.isFinite(raw) && raw >= 600 && raw <= 680400) return Math.floor(raw);
+  return DEFAULT_CHECKOUT_LIFETIME_SECONDS;
 }
 
 /** Creates an order and returns it, including the `checkout_url` to redirect the customer to. */
@@ -168,6 +188,7 @@ export async function createAllpayOrder(
       ...(params.description ? { description: params.description } : {}),
       ...(params.customer ? { customer: params.customer } : {}),
       ...(params.urls ? { urls: params.urls } : {}),
+      lifetime_seconds: params.lifetimeSeconds ?? checkoutLifetimeSeconds(),
     },
     // Tie idempotency to our own reference, so a retry of the same checkout is recognised even
     // across process restarts, where a random key would not be.
