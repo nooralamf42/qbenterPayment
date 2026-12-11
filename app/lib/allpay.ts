@@ -231,9 +231,31 @@ export type AllpayEventType =
   | 'refund.pending' | 'refund.succeeded' | 'refund.failed';
 
 export interface AllpayWebhookEvent {
+  /** Delivery id. Retries reuse it, so it is what to dedupe on. */
+  id?: string;
   type: AllpayEventType;
   resource: AllpayOrder & Record<string, unknown>;
+  created_at?: string;
+  version?: string;
   occurred_at?: string;
+}
+
+/** What AllPay actually POSTs to `urls.callback`: the event WRAPPED in an envelope, the same
+ *  `{ ok, ... }` shape their REST responses use. Getting this wrong is silent — the handler
+ *  reads undefined off the top level and drops a real payment as unrecognised. */
+export interface AllpayCallbackEnvelope {
+  ok: boolean;
+  event: AllpayWebhookEvent;
+}
+
+/** Pulls the event out of a parsed callback body, tolerating a bare event as well as the
+ *  documented envelope, so a delivery is never dropped over which of the two we are sent. */
+export function unwrapAllpayCallback(parsed: unknown): AllpayWebhookEvent | undefined {
+  if (!parsed || typeof parsed !== 'object') return undefined;
+  const body = parsed as Partial<AllpayCallbackEnvelope> & Partial<AllpayWebhookEvent>;
+  if (body.event && typeof body.event === 'object') return body.event as AllpayWebhookEvent;
+  if (typeof body.type === 'string') return body as AllpayWebhookEvent;
+  return undefined;
 }
 
 /** Reject deliveries older than this, to blunt replay. Matches AllPay's own SDK default. */

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { connectToDatabase } from '@/app/lib/mongodb';
-import { verifyAllpayCallback, getAllpayPayment, formatAllpayCardLabel, type AllpayWebhookEvent } from '@/app/lib/allpay';
+import { verifyAllpayCallback, getAllpayPayment, formatAllpayCardLabel, unwrapAllpayCallback } from '@/app/lib/allpay';
 import { sendPaymentNotificationEmail } from '@/app/lib/paymentNotification';
 
 /** AllPayPayz callbacks. Set as `urls.callback` on every order we create, so there is nothing
@@ -34,7 +34,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: check.reason }, { status: 401 });
     }
 
-    const event = JSON.parse(rawBody) as AllpayWebhookEvent;
+    // The event arrives wrapped: { ok: true, event: { type, resource, ... } }. Reading the top
+    // level as the event leaves type and resource undefined, which looks exactly like an
+    // unrecognised delivery and loses the payment.
+    const event = unwrapAllpayCallback(JSON.parse(rawBody));
+    if (!event) {
+      console.warn('[AllPay Webhook] Unrecognised callback body shape');
+      return NextResponse.json({ ok: true, ignored: 'unrecognised body' });
+    }
+
     const reference = event.resource?.merchant_reference;
 
     if (!reference || !ObjectId.isValid(reference)) {
