@@ -64,6 +64,22 @@ function addDaysToDateKey(key: string, days: number): string {
 
 
 /** Delivery states reported by Resend. Anything red means the customer did not get the email. */
+/** Badge for a transaction's status. A map rather than a chain of ternaries, because the
+ *  chain fell through to "Pending" for anything that was not Completed or Failed — so a
+ *  Cancelled payment was shown as a pulsing amber "Pending", which reads as still in
+ *  progress when in fact nothing more is coming. */
+const TXN_STATUS_BADGE: Record<string, { label: string; style: string; dot: string; pulse: boolean }> = {
+  Completed: { label: 'Completed', style: 'bg-green-50 text-green-700 border-green-200', dot: 'bg-green-600', pulse: false },
+  Failed:    { label: 'Failed',    style: 'bg-red-50 text-red-700 border-red-200',       dot: 'bg-red-600',   pulse: false },
+  Cancelled: { label: 'Cancelled', style: 'bg-zinc-100 text-zinc-600 border-zinc-300',   dot: 'bg-zinc-500',  pulse: false },
+  Pending:   { label: 'Pending',   style: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500', pulse: true },
+}
+
+/** Only a genuinely unknown status falls back to Pending, and it does not pulse. */
+function txnStatusBadge(status?: string) {
+  return TXN_STATUS_BADGE[status || ''] || { ...TXN_STATUS_BADGE.Pending, pulse: false }
+}
+
 const DELIVERY_STATUS_STYLE: Record<string, string> = {
   delivered:  'bg-green-50 text-green-700 border-green-200',
   sent:       'bg-blue-50 text-blue-700 border-blue-200',
@@ -1677,6 +1693,7 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
                 <option value="Completed">Completed Only</option>
                 <option value="Pending">Pending Only</option>
                 <option value="Failed">Failed Only</option>
+                <option value="Cancelled">Cancelled Only</option>
               </select>
               
               <select
@@ -1862,22 +1879,10 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
                             </td>
 
                             <td className="py-4 px-4 align-top whitespace-nowrap">
-                              {log.status === 'Completed' ? (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-green-50 text-green-700 border border-green-200">
-                                  <span className="w-1 h-1 rounded-full bg-green-600"></span>
-                                  Completed
-                                </span>
-                              ) : log.status === 'Failed' ? (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200">
-                                  <span className="w-1 h-1 rounded-full bg-red-600"></span>
-                                  Failed
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
-                                  <span className="w-1 h-1 rounded-full bg-amber-500"></span>
-                                  Pending
-                                </span>
-                              )}
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${txnStatusBadge(log.status).style} border ${txnStatusBadge(log.status).pulse ? 'animate-pulse' : ''}`}>
+                                <span className={`w-1 h-1 rounded-full ${txnStatusBadge(log.status).dot}`}></span>
+                                {txnStatusBadge(log.status).label}
+                              </span>
                             </td>
 
                             <td className="py-4 px-4 align-top text-center whitespace-nowrap space-y-2">
@@ -2014,15 +2019,9 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
                       <>
                         <div className="flex items-center justify-between mb-6 border-b border-zinc-100 pb-4">
                           <h2 className="text-xl font-bold text-zinc-900">Transaction Record</h2>
-                          {selectedLog.status === 'Completed' ? (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-green-50 text-green-700 border border-green-200">
-                              Completed
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
-                              Pending
-                            </span>
-                          )}
+                          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${txnStatusBadge(selectedLog.status).style} border ${txnStatusBadge(selectedLog.status).pulse ? 'animate-pulse' : ''}`}>
+                            {txnStatusBadge(selectedLog.status).label}
+                          </span>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
@@ -2950,15 +2949,9 @@ const MobileLogCard = ({ log, downloadPDF }: { log: any, downloadPDF: (log: any)
           <p className="text-xs text-zinc-500 font-medium">{log.email}</p>
         </div>
         <div className="flex flex-col items-end gap-1.5">
-          {log.status === 'Completed' ? (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-green-50 text-green-700 border border-green-200">
-              Completed
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-              Pending
-            </span>
-          )}
+          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold ${txnStatusBadge(log.status).style} border`}>
+            {txnStatusBadge(log.status).label}
+          </span>
           <div className="text-sm font-extrabold text-[#2ca01c]">
             ${Number(log.amountUSD || log.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
