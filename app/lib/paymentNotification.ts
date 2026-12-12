@@ -1,4 +1,5 @@
 import { sendViaResend } from '@/app/lib/resend';
+import { logEmailSent, type EmailTrigger } from '@/app/lib/emailLog';
 
 /** The internal "New Successful Payment" alert sent to the business's own inbox on every
  *  completed payment — distinct from the customer-facing receipt, which is sent manually
@@ -29,6 +30,11 @@ export interface PaymentNotificationParams {
   /** e.g. Authorize.net transaction id, Stripe PaymentIntent id, Shopify order id. */
   transactionId: string;
   transactionIdLabel?: string;
+  /** Which path raised the alert, recorded on the log row so a missing alert can be traced
+   *  back to the webhook or sync that should have sent it. */
+  trigger?: EmailTrigger;
+  /** Our own order id, so the log row can be tied to the transaction it announces. */
+  orderId?: string;
 }
 
 function row(label: string, value?: string | number): string {
@@ -41,6 +47,7 @@ export async function sendPaymentNotificationEmail(params: PaymentNotificationPa
     gatewayLabel, customerName, email, phone, companyName,
     address, city, state, zipCode, country, planDetails,
     amountUSD, transactionId, transactionIdLabel = 'Transaction ID',
+    trigger = 'system', orderId,
   } = params;
 
   const addressLine = [address, [city, state, zipCode].filter(Boolean).join(', '), country]
@@ -75,15 +82,53 @@ export async function sendPaymentNotificationEmail(params: PaymentNotificationPa
     return;
   }
 
+  const subject = `New Successful Payment: $${amountUSD} from ${customerName}`;
+
+  // Logged like every other send. This alert used to bypass the log entirely, so the one email
+  // that proves a payment was announced to the business was the only one with no record — and
+  // its Resend delivery webhooks arrived with no row to attach to ("No log row for ...").
+  const logBase = {
+    type: 'notification' as const,
+    toEmail: alertTo,
+    customerName,
+    orderId,
+    planDetails,
+    amountUSD,
+    subject,
+    trigger,
+  };
+
   try {
-    const { error } = await sendViaResend({
+    const { data, error } = await sendViaResend({
       from: 'QuickBooks Solutions <notifications@quickbooks-solutions.com>',
       to: alertTo,
-      subject: `New Successful Payment: $${amountUSD} from ${customerName}`,
+      subject,
       html,
     });
-    if (error) console.error(`[PaymentNotification] Email rejected (${gatewayLabel}):`, error.message);
-  } catch (err) {
+    if (error) {
+      console.error(`[PaymentNotification] Email rejected (${gatewayLabel}):`, error.message);
+      await logEmailSent({
+        ...logBase,
+        provider: 'resend',
+        deliveryStatus: 'rejected',
+        deliveryDetail: error.message,
+      });
+      return;
+    }
+    await logEmailSent({
+      ...logBase,
+      provider: 'resend',
+      providerMessageId: data?.id,
+      html,
+    });
+  } catch (err: any) {
     console.error(`[PaymentNotification] Email error (${gatewayLabel}):`, err);
+    // Still logged: an alert that threw is exactly the one worth finding later.
+    await logEmailSent({
+      ...logBase,
+      provider: 'resend',
+      deliveryStatus: 'failed',
+      deliveryDetail: err?.message || String(err),
+    });
   }
 }

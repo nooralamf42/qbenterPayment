@@ -14,13 +14,23 @@ export type DeliveryStatus =
   | 'rejected'
   | 'failed';
 
-export type EmailType = 'receipt' | 'reminder' | 'refund' | 'survey' | 'query' | 'other';
+export type EmailType =
+  | 'receipt'
+  | 'reminder'
+  | 'refund'
+  | 'survey'
+  | 'query'
+  /** The internal "New Successful Payment" alert to our own inbox, not a customer email. */
+  | 'notification'
+  | 'other';
 
 export type EmailTrigger =
   | 'admin-manual'
   | 'admin-order'
   | 'shopify-webhook'
   | 'shopify-sync'
+  | 'allpay-webhook'
+  | 'allpay-sync'
   | 'system';
 
 export interface EmailLogEntry {

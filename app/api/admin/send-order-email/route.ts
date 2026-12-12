@@ -3,7 +3,7 @@ import { connectToDatabase } from '@/app/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { sendEmail } from '@/app/lib/emailSender';
 import { renderPaymentReceiptEmailHtml, renderPaymentFailedEmailHtml } from '@/app/lib/emailTemplates';
-import { logEmailSent } from '@/app/lib/emailLog';
+import { logEmailSent, type EmailLogEntry } from '@/app/lib/emailLog';
 import { generateSecurityPin, normalizeSecurityPin } from '@/app/lib/securityPin';
 import { isAdminAuthorized } from '@/app/lib/adminAuth';
 
@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Order-triggered sends now follow the same admin-selected provider as the manual Send
-    // Email tab (previously hardcoded to Postmark regardless of that toggle).
+    // Email tab, rather than being hardcoded to one provider regardless of that toggle.
     const customerName = `${record.firstName || ''} ${record.lastName || ''}`.trim() || 'there';
 
     if (type === 'success') {
@@ -72,13 +72,9 @@ export async function POST(req: NextRequest) {
         html: renderPaymentReceiptEmailHtml(receiptData),
       });
 
-      // Pre-existing gap, not new to this Postmark swap: this route never checked the
-      // provider's error before, so a rejected send still returned { success: true }.
-      if (error) {
-        return NextResponse.json({ error: error.message || 'Email provider rejected the send' }, { status: 502 });
-      }
-
-      await logEmailSent({
+      // The provider's error is checked before reporting success — a rejected send used to
+      // return { success: true } and leave the admin believing the email went out.
+      const logBase: EmailLogEntry = {
         type: 'receipt',
         toEmail: record.email,
         customerName,
@@ -87,10 +83,21 @@ export async function POST(req: NextRequest) {
         amountUSD: record.amountUSD || 0,
         subject: 'We received your QuickBooks Enterprise payment!',
         trigger: 'admin-order',
-        providerMessageId: data?.id,
-        provider,
-        html,
-      });
+      };
+
+      if (error) {
+        // Logged before returning: a rejected send is exactly what an admin needs to find
+        // in Email Logs later, and returning first left no row at all.
+        await logEmailSent({
+          ...logBase,
+          provider,
+          deliveryStatus: 'rejected',
+          deliveryDetail: error.message,
+        });
+        return NextResponse.json({ error: error.message || 'Email provider rejected the send' }, { status: 502 });
+      }
+
+      await logEmailSent({ ...logBase, providerMessageId: data?.id, provider, html });
       // No internal payment-notification alert here on purpose — this order was already
       // paid (that's why it exists), so resending its receipt isn't a new payment event
       // and shouldn't re-notify the business as if one just happened.
@@ -125,11 +132,7 @@ export async function POST(req: NextRequest) {
         html: renderPaymentFailedEmailHtml(reminderData),
       });
 
-      if (error) {
-        return NextResponse.json({ error: error.message || 'Email provider rejected the send' }, { status: 502 });
-      }
-
-      await logEmailSent({
+      const logBase: EmailLogEntry = {
         type: 'reminder',
         toEmail: record.email,
         customerName,
@@ -138,10 +141,21 @@ export async function POST(req: NextRequest) {
         amountUSD: record.amountUSD || 0,
         subject: 'Action needed: update your QuickBooks Enterprise payment method',
         trigger: 'admin-order',
-        providerMessageId: data?.id,
-        provider,
-        html,
-      });
+      };
+
+      if (error) {
+        // Logged before returning: a rejected send is exactly what an admin needs to find
+        // in Email Logs later, and returning first left no row at all.
+        await logEmailSent({
+          ...logBase,
+          provider,
+          deliveryStatus: 'rejected',
+          deliveryDetail: error.message,
+        });
+        return NextResponse.json({ error: error.message || 'Email provider rejected the send' }, { status: 502 });
+      }
+
+      await logEmailSent({ ...logBase, providerMessageId: data?.id, provider, html });
     }
 
     return NextResponse.json({ success: true });
