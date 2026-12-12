@@ -224,6 +224,8 @@ async function handleBillingSuccess(db: any, payload: any) {
     amountUSD,
     transactionId: successfulTxn.order?.name || contract.id,
     transactionIdLabel: 'Order',
+    trigger: 'shopify-webhook',
+    orderId: originalRecord?._id?.toString(),
   });
 }
 

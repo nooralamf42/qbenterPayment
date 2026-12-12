@@ -81,8 +81,13 @@ export async function POST(req: NextRequest) {
 
     const paymentMethodLabel = formatCardLabel(cardCompany, cardNumber);
 
-    await db.collection('admindata').updateOne(
-      { _id: new ObjectId(localOrderId) },
+    // Conditional on the row not already being Completed, and the alert below is sent only if
+    // this call is the one that changed it. The check at the top of the handler is a
+    // read-then-write: Shopify retries webhooks and the customer may hit /payment-success at
+    // the same moment, so without this both paths can pass it and the business gets two
+    // "New Successful Payment" alerts for a single payment.
+    const claim = await db.collection('admindata').updateOne(
+      { _id: new ObjectId(localOrderId), status: { $ne: 'Completed' } },
       {
         $set: {
           status: 'Completed',
@@ -99,6 +104,11 @@ export async function POST(req: NextRequest) {
         }
       }
     );
+
+    if (claim.modifiedCount === 0) {
+      console.log('[Shopify Webhook] Already completed by another path, no alert:', localOrderId);
+      return NextResponse.json({ ok: true, alreadyCompleted: true });
+    }
 
     console.log('[Shopify Webhook] Order marked Completed:', localOrderId);
 
@@ -117,6 +127,8 @@ export async function POST(req: NextRequest) {
       amountUSD: amountPaid,
       transactionId: order.name,
       transactionIdLabel: 'Order',
+      trigger: 'shopify-webhook',
+      orderId: localOrderId,
     });
 
     return NextResponse.json({ ok: true });

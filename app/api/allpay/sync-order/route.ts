@@ -52,8 +52,10 @@ export async function POST(req: NextRequest) {
         ? order.amount.amount_minor / 100
         : Number(record.amountUSD);
 
-    await db.collection('admindata').updateOne(
-      { _id: new ObjectId(localOrderId) },
+    // Conditional, for the same reason as the webhook: this path and the callback race, and
+    // only the call that actually flips the row may send the alert.
+    const claim = await db.collection('admindata').updateOne(
+      { _id: new ObjectId(localOrderId), status: { $ne: 'Completed' } },
       {
         $set: {
           status: 'Completed',
@@ -71,6 +73,10 @@ export async function POST(req: NextRequest) {
       },
     );
 
+    if (claim.modifiedCount === 0) {
+      return NextResponse.json({ status: 'already_synced' });
+    }
+
     await sendPaymentNotificationEmail({
       gatewayLabel: 'AllPay',
       customerName: `${record.firstName || ''} ${record.lastName || ''}`.trim() || 'Unknown',
@@ -86,6 +92,8 @@ export async function POST(req: NextRequest) {
       amountUSD: amountPaid,
       transactionId: order.id,
       transactionIdLabel: 'AllPay order',
+      trigger: 'allpay-sync',
+      orderId: localOrderId,
     });
 
     return NextResponse.json({ status: 'synced', localOrderId });

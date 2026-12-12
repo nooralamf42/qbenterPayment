@@ -75,8 +75,13 @@ export async function POST(req: NextRequest) {
       const paymentId = event.resource.payment_id || event.resource.payment?.id;
       const payment = paymentId ? (await getAllpayPayment(paymentId)).data : undefined;
 
-      await db.collection('admindata').updateOne(
-        { _id: new ObjectId(reference) },
+      // Conditional on the row not already being Completed, and the alert is sent only if this
+      // call is the one that changed it. The status check above is a read-then-write: the
+      // callback and the customer landing on /payment-success race each other, and AllPay
+      // retries callbacks, so without this both paths can pass that check and the business
+      // gets two "New Successful Payment" alerts for one payment.
+      const claim = await db.collection('admindata').updateOne(
+        { _id: new ObjectId(reference), status: { $ne: 'Completed' } },
         {
           $set: {
             status: 'Completed',
@@ -93,6 +98,11 @@ export async function POST(req: NextRequest) {
           },
         },
       );
+
+      if (claim.modifiedCount === 0) {
+        console.log('[AllPay Webhook] Already completed by another path, no alert:', reference);
+        return NextResponse.json({ ok: true, alreadyCompleted: true });
+      }
 
       console.log('[AllPay Webhook] Order marked Completed:', reference);
 
@@ -111,6 +121,8 @@ export async function POST(req: NextRequest) {
         amountUSD: amountPaid,
         transactionId: event.resource.id,
         transactionIdLabel: 'AllPay order',
+        trigger: 'allpay-webhook',
+        orderId: reference,
       });
 
       return NextResponse.json({ ok: true, status: 'Completed' });
