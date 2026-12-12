@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/app/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { findOrderByLocalOrderId, formatCardLabel } from '@/app/lib/shopify';
+import { sendPaymentNotificationEmail } from '@/app/lib/paymentNotification';
 
 export async function POST(req: NextRequest) {
   try {
@@ -37,8 +38,11 @@ export async function POST(req: NextRequest) {
     );
     const paymentMethodLabel = formatCardLabel(cardTransaction?.paymentDetails?.company, cardTransaction?.paymentDetails?.number);
 
-    await db.collection('admindata').updateOne(
-      { _id: new ObjectId(localOrderId) },
+    const amountPaid = Number(order.totalPriceSet.presentmentMoney.amount);
+
+    // Conditional, so this path and the webhook cannot both claim the same payment.
+    const claim = await db.collection('admindata').updateOne(
+      { _id: new ObjectId(localOrderId), status: { $ne: 'Completed' } },
       {
         $set: {
           status: 'Completed',
@@ -49,7 +53,7 @@ export async function POST(req: NextRequest) {
           // presentmentMoney, not shopMoney: the shop's base currency is AUD while the
           // customer is charged in USD, so shopMoney here would record the converted
           // AUD figure as if it were dollars paid.
-          amountUSD: Number(order.totalPriceSet.presentmentMoney.amount),
+          amountUSD: amountPaid,
           cardType: cardTransaction?.paymentDetails?.company,
           cardLast4: cardTransaction?.paymentDetails?.number?.match(/(\d{4})\s*$/)?.[1],
           paymentMethodLabel,
@@ -57,6 +61,33 @@ export async function POST(req: NextRequest) {
         }
       }
     );
+
+    if (claim.modifiedCount === 0) {
+      return NextResponse.json({ status: 'already_synced' });
+    }
+
+    // This path sent no alert at all, so a Shopify payment whose webhook never arrived was
+    // recorded as Completed with the business never told — the AllPay sync path has always
+    // alerted, and the one gateway actually taking money did not. Safe to add now that the
+    // claim above guarantees only one path can get here per payment.
+    await sendPaymentNotificationEmail({
+      gatewayLabel: 'Shopify',
+      customerName: `${record.firstName || ''} ${record.lastName || ''}`.trim() || 'Unknown',
+      email: record.email,
+      phone: record.phone,
+      companyName: record.companyName,
+      address: record.address,
+      city: record.city,
+      state: record.state,
+      zipCode: record.zipCode,
+      country: record.country,
+      planDetails: record.planDetails,
+      amountUSD: amountPaid,
+      transactionId: order.name,
+      transactionIdLabel: 'Order',
+      trigger: 'shopify-sync',
+      orderId: localOrderId,
+    });
 
     return NextResponse.json({ status: 'synced', localOrderId });
   } catch (error: any) {
