@@ -122,6 +122,27 @@ const PROVIDER_STYLE: Record<string, string> = {
   resend:     'bg-violet-50 text-violet-700 border-violet-200',
 }
 
+/** Badge for an email log row's type. A map rather than a chain of ternaries, because the
+ *  chain ended in a fallback that labelled every unrecognised type RECEIPT — so a new type
+ *  silently showed up as a customer receipt instead of what it was. */
+const EMAIL_TYPE_BADGE: Record<string, { label: string; style: string }> = {
+  reminder:     { label: 'REMINDER', style: 'bg-amber-50 text-amber-700 border-amber-200' },
+  refund:       { label: 'REFUND',   style: 'bg-sky-50 text-sky-700 border-sky-200' },
+  query:        { label: 'QUERY',    style: 'bg-purple-50 text-purple-700 border-purple-200' },
+  survey:       { label: 'SURVEY',   style: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  receipt:      { label: 'RECEIPT',  style: 'bg-green-50 text-green-700 border-green-200' },
+  notification: { label: 'ALERT',    style: 'bg-zinc-100 text-zinc-700 border-zinc-300' },
+}
+
+function emailTypeBadge(type?: string): { label: string; style: string } {
+  return (
+    EMAIL_TYPE_BADGE[type || ''] || {
+      label: (type || 'OTHER').toUpperCase(),
+      style: 'bg-zinc-100 text-zinc-600 border-zinc-200',
+    }
+  )
+}
+
 const DELIVERY_STATUS_HINT: Record<string, string> = {
   accepted:   'The provider accepted the message — this does NOT confirm delivery. A send can still fail after this point (rejected, bounced, or silently blocked) without ever changing this status, depending on the provider and whether its webhook is configured.',
   sent:       'Handed off to the receiving mail server.',
@@ -2696,8 +2717,8 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
                           <div className="text-[10px] text-zinc-400">{entry.sentAt ? new Date(entry.sentAt).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }) + ' EST' : ''}</div>
                         </td>
                         <td className="py-3 px-4 align-top">
-                          <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold border ${entry.type === 'reminder' ? 'bg-amber-50 text-amber-700 border-amber-200' : entry.type === 'refund' ? 'bg-sky-50 text-sky-700 border-sky-200' : entry.type === 'query' ? 'bg-purple-50 text-purple-700 border-purple-200' : entry.type === 'survey' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-green-50 text-green-700 border-green-200'}`}>
-                            {entry.type === 'reminder' ? 'REMINDER' : entry.type === 'refund' ? 'REFUND' : entry.type === 'query' ? 'QUERY' : entry.type === 'survey' ? 'SURVEY' : 'RECEIPT'}
+                          <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold border ${emailTypeBadge(entry.type).style}`}>
+                            {emailTypeBadge(entry.type).label}
                           </span>
                         </td>
                         <td className="py-3 px-4 align-top">
@@ -2850,8 +2871,8 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
               <div className="overflow-y-auto flex-1 p-6 md:p-8">
                 <div className="flex items-center justify-between mb-6 border-b border-zinc-100 pb-4">
                   <h2 className="text-lg font-bold text-zinc-900">Email Data Used</h2>
-                  <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border ${selectedEmailLog.type === 'reminder' ? 'bg-amber-50 text-amber-700 border-amber-200' : selectedEmailLog.type === 'refund' ? 'bg-sky-50 text-sky-700 border-sky-200' : selectedEmailLog.type === 'query' ? 'bg-purple-50 text-purple-700 border-purple-200' : selectedEmailLog.type === 'survey' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-green-50 text-green-700 border-green-200'}`}>
-                    {selectedEmailLog.type === 'reminder' ? 'REMINDER' : selectedEmailLog.type === 'refund' ? 'REFUND' : selectedEmailLog.type === 'query' ? 'QUERY' : selectedEmailLog.type === 'survey' ? 'SURVEY' : 'RECEIPT'}
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border ${emailTypeBadge(selectedEmailLog.type).style}`}>
+                    {emailTypeBadge(selectedEmailLog.type).label}
                   </span>
                 </div>
 
