@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/app/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { verifyWebhookHmac, formatCardLabel, adminGraphQL } from '@/app/lib/shopify';
 import { sendPaymentNotificationEmail } from '@/app/lib/paymentNotification';
+import { makeOrderNumber } from '@/app/lib/orderNumber';
 
 export async function POST(req: NextRequest) {
   try {
@@ -86,11 +87,15 @@ export async function POST(req: NextRequest) {
     // read-then-write: Shopify retries webhooks and the customer may hit /payment-success at
     // the same moment, so without this both paths can pass it and the business gets two
     // "New Successful Payment" alerts for a single payment.
+    // Shown in place of Shopify's own #1005-style number. Kept if the record already has one.
+    const orderNumber = record.orderNumber || makeOrderNumber(order.name);
+
     const claim = await db.collection('admindata').updateOne(
       { _id: new ObjectId(localOrderId), status: { $ne: 'Completed' } },
       {
         $set: {
           status: 'Completed',
+          orderNumber,
           fsOrderReference: `SHOPIFY-${order.name}`,
           fsOrderId: order.admin_graphql_api_id || String(order.id),
           shopifyOrderNumericId: String(order.id),
@@ -125,7 +130,7 @@ export async function POST(req: NextRequest) {
       country: record.country,
       planDetails: record.planDetails,
       amountUSD: amountPaid,
-      transactionId: order.name,
+      transactionId: orderNumber,
       transactionIdLabel: 'Order',
       trigger: 'shopify-webhook',
       orderId: localOrderId,

@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/app/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { findOrderByLocalOrderId, formatCardLabel } from '@/app/lib/shopify';
 import { sendPaymentNotificationEmail } from '@/app/lib/paymentNotification';
+import { makeOrderNumber } from '@/app/lib/orderNumber';
 
 export async function POST(req: NextRequest) {
   try {
@@ -39,6 +40,7 @@ export async function POST(req: NextRequest) {
     const paymentMethodLabel = formatCardLabel(cardTransaction?.paymentDetails?.company, cardTransaction?.paymentDetails?.number);
 
     const amountPaid = Number(order.totalPriceSet.presentmentMoney.amount);
+    const orderNumber = record.orderNumber || makeOrderNumber(order.name);
 
     // Conditional, so this path and the webhook cannot both claim the same payment.
     const claim = await db.collection('admindata').updateOne(
@@ -46,6 +48,7 @@ export async function POST(req: NextRequest) {
       {
         $set: {
           status: 'Completed',
+          orderNumber,
           fsOrderReference: `SHOPIFY-${order.name}`,
           fsOrderId: order.id,
           gateway: 'Shopify',
@@ -83,7 +86,7 @@ export async function POST(req: NextRequest) {
       country: record.country,
       planDetails: record.planDetails,
       amountUSD: amountPaid,
-      transactionId: order.name,
+      transactionId: orderNumber,
       transactionIdLabel: 'Order',
       trigger: 'shopify-sync',
       orderId: localOrderId,

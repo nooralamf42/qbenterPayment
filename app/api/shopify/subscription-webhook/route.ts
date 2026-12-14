@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/app/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { verifyWebhookHmac, formatCardLabel, adminGraphQL } from '@/app/lib/shopify';
 import { sendPaymentNotificationEmail } from '@/app/lib/paymentNotification';
+import { makeOrderNumber } from '@/app/lib/orderNumber';
 import { advanceNextBillingDate } from '@/app/lib/shopifyRenewals';
 
 /**
@@ -168,8 +169,12 @@ async function handleBillingSuccess(db: any, payload: any) {
     successfulTxn.amountSet?.presentmentMoney?.amount ?? successfulTxn.amountSet?.shopMoney?.amount ?? 0
   );
   const customerName = `${originalRecord?.firstName || ''} ${originalRecord?.lastName || ''}`.trim() || 'Unknown';
+  // Each recurring charge is its own order with its own Shopify number, so it gets its own
+  // display number rather than reusing the original subscription order's.
+  const orderNumber = makeOrderNumber(successfulTxn.order?.name);
 
   await db.collection('admindata').insertOne({
+    orderNumber,
     firstName: originalRecord?.firstName,
     lastName: originalRecord?.lastName,
     email: originalRecord?.email || contract.customer?.email,
@@ -222,7 +227,7 @@ async function handleBillingSuccess(db: any, payload: any) {
     country: originalRecord?.country,
     planDetails: originalRecord?.planDetails || 'QuickBooks Payroll (Monthly Subscription)',
     amountUSD,
-    transactionId: successfulTxn.order?.name || contract.id,
+    transactionId: orderNumber,
     transactionIdLabel: 'Order',
     trigger: 'shopify-webhook',
     orderId: originalRecord?._id?.toString(),

@@ -1244,6 +1244,8 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
         ${log.email || ''} 
         ${log.planDetails || ''} 
         ${log.ipAddress || ''}
+        ${log.orderNumber || ''}
+        ${log.fsOrderReference || ''}
         ${log.agreedTimestamp ? formatDateMMDDYYYY(log.agreedTimestamp, 'America/New_York') : ''}
       `.toLowerCase()
       
@@ -2061,6 +2063,15 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
                               <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Gateway</p>
                               <p className="font-medium text-zinc-800">{selectedLog.paymentGateway || 'Authorize.net'}</p>
                             </div>
+
+                            {/* The number the customer and the payment alert see. Searchable, so an
+                                order can be found from whatever number a customer quotes. */}
+                            {selectedLog.orderNumber && (
+                              <div>
+                                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Order Number</p>
+                                <p className="font-medium text-zinc-800 font-mono">{selectedLog.orderNumber}</p>
+                              </div>
+                            )}
 
                             {/* Only the brand and last four are ever stored — the full number,
                                 expiry and CVC never reach this application, since the customer

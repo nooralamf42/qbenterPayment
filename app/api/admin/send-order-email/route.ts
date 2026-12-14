@@ -4,6 +4,7 @@ import { ObjectId } from 'mongodb';
 import { sendEmail } from '@/app/lib/emailSender';
 import { renderPaymentReceiptEmailHtml, renderPaymentFailedEmailHtml } from '@/app/lib/emailTemplates';
 import { logEmailSent, type EmailLogEntry } from '@/app/lib/emailLog';
+import { ensureOrderNumber } from '@/app/lib/orderNumber';
 import { generateSecurityPin, normalizeSecurityPin } from '@/app/lib/securityPin';
 import { isAdminAuthorized } from '@/app/lib/adminAuth';
 
@@ -51,11 +52,15 @@ export async function POST(req: NextRequest) {
         pin = generateSecurityPin();
         await db.collection('admindata').updateOne({ _id: record._id }, { $set: { securityPin: pin } });
       }
+      // The receipt's invoice number is the order's display number, the same one in the payment
+      // alert — not the database id. Created and saved here for orders paid before display
+      // numbers existed, so a resend shows the customer the number they already have.
+      const orderNumber = await ensureOrderNumber(db.collection('admindata'), record);
       const receiptData = {
         customerName,
         toEmail: record.email,
         companyName: record.companyName,
-        orderId: record._id.toString(),
+        orderId: orderNumber,
         paidAt: record.paidAt ? new Date(record.paidAt) : new Date(),
         amountUSD: record.amountUSD || 0,
         paymentMethodLabel: record.paymentMethodLabel || 'Card on file',
@@ -78,7 +83,7 @@ export async function POST(req: NextRequest) {
         type: 'receipt',
         toEmail: record.email,
         customerName,
-        orderId: record._id.toString(),
+        orderId: orderNumber,
         planDetails: record.planDetails,
         amountUSD: record.amountUSD || 0,
         subject: 'We received your QuickBooks Enterprise payment!',
