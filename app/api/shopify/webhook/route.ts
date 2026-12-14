@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
     // read-then-write: Shopify retries webhooks and the customer may hit /payment-success at
     // the same moment, so without this both paths can pass it and the business gets two
     // "New Successful Payment" alerts for a single payment.
-    // Shown in place of Shopify's own #1005-style number. Kept if the record already has one.
+    // Shopify's own order number (#73061006), stored so every email shows the same one.
     const orderNumber = record.orderNumber || makeOrderNumber(order.name);
 
     const claim = await db.collection('admindata').updateOne(
