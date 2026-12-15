@@ -79,17 +79,51 @@ export async function logEmailSent(entry: EmailLogEntry): Promise<void> {
   }
 }
 
-/** Applies a delivery event to the matching log row. Never throws — a webhook that 500s gets
- *  retried, and a logging failure is not worth a retry storm. */
+/** How far along a message is. Resend does not deliver events in order — "email.delivered"
+ *  regularly lands before "email.sent" — so a status may only ever move to a higher rank.
+ *  Without this a late "sent" overwrote "delivered" and the log showed SENT forever.
+ *  Delayed sits below delivered: a delay notice that arrives after delivery is stale. The
+ *  terminal failures share the top rank, so a complaint can still follow a delivery. */
+const STATUS_RANK: Record<DeliveryStatus, number> = {
+  accepted: 0,
+  sent: 1,
+  delayed: 2,
+  delivered: 3,
+  bounced: 4,
+  complained: 4,
+  rejected: 4,
+  failed: 4,
+};
+
+/** Statuses a row may be in for `status` to replace it. */
+function statusesBelow(status: DeliveryStatus): DeliveryStatus[] {
+  const rank = STATUS_RANK[status];
+  return (Object.keys(STATUS_RANK) as DeliveryStatus[]).filter((s) => STATUS_RANK[s] < rank);
+}
+
+/** - `updated`: the row moved forward to `status`.
+ *  - `stale`: the row exists but is already at or past `status`, so the event was ignored.
+ *  - `missing`: no row has this id (yet), e.g. the event beat the log insert.
+ *  - `error`: the database could not be reached. */
+export type DeliveryUpdateResult = 'updated' | 'stale' | 'missing' | 'error';
+
+/** Applies a delivery event to the matching log row, only ever moving its status forward.
+ *  Never throws — a webhook that 500s gets retried, and a logging failure is not worth a
+ *  retry storm. */
 export async function updateDeliveryStatus(
   providerMessageId: string,
   status: DeliveryStatus,
   detail?: string,
-): Promise<boolean> {
+): Promise<DeliveryUpdateResult> {
   try {
     const { db } = await connectToDatabase();
-    const res = await db.collection('emailLogs').updateOne(
-      { providerMessageId },
+    const logs = db.collection('emailLogs');
+    // One conditional update, so two events racing each other cannot both win.
+    const res = await logs.updateOne(
+      {
+        providerMessageId,
+        $or: [{ deliveryStatus: { $in: statusesBelow(status) } }, { deliveryStatus: { $exists: false } }],
+      },
       {
         $set: {
           deliveryStatus: status,
@@ -98,10 +132,12 @@ export async function updateDeliveryStatus(
         },
       },
     );
-    return res.matchedCount > 0;
+    if (res.matchedCount > 0) return 'updated';
+    const exists = await logs.findOne({ providerMessageId }, { projection: { _id: 1 } });
+    return exists ? 'stale' : 'missing';
   } catch (err) {
     console.error('[EmailLog] Failed to update delivery status:', err);
-    return false;
+    return 'error';
   }
 }
 

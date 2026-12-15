@@ -11,6 +11,10 @@ import { updateDeliveryStatus, recordEngagement, type DeliveryStatus } from '@/a
 /** Reject events older than this to blunt replay attempts. Svix's own tolerance is 5 minutes. */
 const TOLERANCE_SECONDS = 5 * 60;
 
+/** How long after an email was created an unmatched event is still worth retrying. Sends log
+ *  within seconds, so anything older has no row coming. */
+const RETRY_WINDOW_MS = 10 * 60 * 1000;
+
 const EVENT_STATUS: Record<string, DeliveryStatus> = {
   'email.sent': 'sent',
   'email.delivered': 'delivered',
@@ -66,6 +70,8 @@ export async function POST(req: NextRequest) {
       type?: string;
       data?: {
         email_id?: string;
+        /** When the email itself was created, not when this event fired. */
+        created_at?: string;
         to?: string[];
         bounce?: { message?: string; subType?: string };
         click?: { link?: string };
@@ -88,13 +94,24 @@ export async function POST(req: NextRequest) {
     if (!status) return NextResponse.json({ ok: true, ignored: event.type });
 
     const detail = event.data?.bounce?.message || event.data?.bounce?.subType;
-    const matched = await updateDeliveryStatus(providerMessageId, status, detail);
+    const result = await updateDeliveryStatus(providerMessageId, status, detail);
 
-    // 200 even when unmatched — the id belongs to a send this app didn't log (or predates
-    // id tracking), and a non-2xx would make Resend retry an event that can never match.
-    if (!matched) console.warn(`[Resend Webhook] No log row for ${providerMessageId} (${event.type})`);
+    if (result === 'error') {
+      return NextResponse.json({ error: 'Could not update the log' }, { status: 503 });
+    }
 
-    return NextResponse.json({ ok: true, matched, status });
+    if (result === 'missing') {
+      // Delivery events can arrive within a second of the send, before the route that sent
+      // the email has inserted its log row. A 200 here dropped them for good and left the row
+      // stuck at ACCEPTED, so for a recent email ask Resend to retry (it backs off over hours).
+      // An old one belongs to a send this app never logged, and would only retry forever.
+      const emailCreated = Date.parse(event.data?.created_at ?? '');
+      const recent = isFinite(emailCreated) && Date.now() - emailCreated < RETRY_WINDOW_MS;
+      console.warn(`[Resend Webhook] No log row for ${providerMessageId} (${event.type})${recent ? ', asking Resend to retry' : ''}`);
+      if (recent) return NextResponse.json({ error: 'Log row not written yet' }, { status: 409 });
+    }
+
+    return NextResponse.json({ ok: true, result, status });
   } catch (err: any) {
     console.error('[Resend Webhook] Error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
