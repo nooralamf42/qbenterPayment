@@ -31,8 +31,18 @@ export function useLinkViewBeacon() {
       // Storage blocked (private mode on some browsers): still report, at worst twice.
     }
 
-    const timer = setTimeout(() => {
-      if (document.visibilityState !== 'visible') return
+    // The page must be on screen for VIEW_DELAY_MS in one stretch. Email clients often open
+    // the link in a new tab that starts in the background; the first version checked
+    // visibility once, found the tab hidden and gave up for good, so a customer who switched
+    // to the tab a moment later was never counted. Now the countdown only runs while the tab
+    // is visible, and restarts each time it comes back into view.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let reported = false
+
+    const report = () => {
+      if (reported) return
+      reported = true
+      document.removeEventListener('visibilitychange', onVisibility)
       try {
         sessionStorage.setItem(seenKey, '1')
       } catch {}
@@ -42,8 +52,19 @@ export function useLinkViewBeacon() {
         body: JSON.stringify({ r: ref }),
         keepalive: true,
       }).catch(() => {})
-    }, VIEW_DELAY_MS)
+    }
 
-    return () => clearTimeout(timer)
+    function onVisibility() {
+      clearTimeout(timer)
+      if (document.visibilityState === 'visible') timer = setTimeout(report, VIEW_DELAY_MS)
+    }
+
+    document.addEventListener('visibilitychange', onVisibility)
+    onVisibility()
+
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [ref])
 }
