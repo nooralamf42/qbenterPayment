@@ -2765,19 +2765,35 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
                           </button>
                         </td>
                         <td className="py-3 px-4 align-top">
-                          {entry.clickedAt ? (
-                            <span title={`Clicked ${entry.clickCount || 1}×${entry.lastClickedUrl ? ' — ' + entry.lastClickedUrl : ''}`}
-                              className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold border bg-blue-50 text-blue-700 border-blue-200">
-                              CLICKED
-                            </span>
-                          ) : entry.openedAt ? (
-                            <span title={`Opened ${entry.openCount || 1}×`}
-                              className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold border bg-indigo-50 text-indigo-700 border-indigo-200">
-                              OPENED
-                            </span>
-                          ) : (
-                            <span className="text-zinc-300">—</span>
-                          )}
+                          <div className="flex flex-wrap gap-1">
+                            {/* The customer opened the payment page from this email's link —
+                                recorded by our own site, so it needs no Resend tracking and
+                                works for every reminder sent with a tagged link. */}
+                            {entry.firstViewedAt && (
+                              <span title={`Payment page opened ${entry.viewCount || 1}× — last ${new Date(entry.lastViewedAt || entry.firstViewedAt).toLocaleString()}`}
+                                className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                                PAGE VIEWED{(entry.viewCount || 1) > 1 ? ` ×${entry.viewCount}` : ''}
+                              </span>
+                            )}
+                            {entry.clickedAt ? (
+                              <span title={`Clicked ${entry.clickCount || 1}×${entry.lastClickedUrl ? ' — ' + entry.lastClickedUrl : ''}`}
+                                className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold border bg-blue-50 text-blue-700 border-blue-200">
+                                CLICKED
+                              </span>
+                            ) : entry.openedAt ? (
+                              <span title={`Opened ${entry.openCount || 1}×`}
+                                className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold border bg-indigo-50 text-indigo-700 border-indigo-200">
+                                OPENED
+                              </span>
+                            ) : null}
+                            {!entry.firstViewedAt && !entry.clickedAt && !entry.openedAt && (
+                              <span
+                                title={entry.linkRef ? 'Payment link not opened yet' : 'This email has no trackable payment link'}
+                                className="text-zinc-300">
+                                {entry.linkRef ? 'Not viewed' : '—'}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-4 align-top text-right whitespace-nowrap space-x-1.5">
                           <button
@@ -2895,6 +2911,10 @@ These Terms are governed by Delaware law and subject to binding dispute arbitrat
                     ['Order ID', selectedEmailLog.orderId],
                     ['Plan details', selectedEmailLog.planDetails],
                     ['Amount (USD)', selectedEmailLog.type !== 'query' && selectedEmailLog.type !== 'survey' && selectedEmailLog.amountUSD !== undefined && selectedEmailLog.amountUSD !== null ? `$${Number(selectedEmailLog.amountUSD).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : undefined],
+                    ['Payment page viewed', selectedEmailLog.firstViewedAt
+                      ? `${selectedEmailLog.viewCount || 1}× — first ${new Date(selectedEmailLog.firstViewedAt).toLocaleString('en-US', { timeZone: 'America/New_York' })} EST${selectedEmailLog.lastViewedAt && selectedEmailLog.lastViewedAt !== selectedEmailLog.firstViewedAt ? `, last ${new Date(selectedEmailLog.lastViewedAt).toLocaleString('en-US', { timeZone: 'America/New_York' })} EST` : ''}`
+                      : selectedEmailLog.linkRef ? 'Not yet' : undefined],
+                    ['Viewed on', selectedEmailLog.lastViewUserAgent],
                     ['Trigger', selectedEmailLog.trigger],
                     ['Record ID', selectedEmailLog._id],
                   ].map(([label, value]) => (

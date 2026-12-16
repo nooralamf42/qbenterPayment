@@ -1,6 +1,7 @@
 'use client'
 
 import useParamPaymentDetails from '@/app/hooks/useParamPaymentDetails';
+import { useLinkViewBeacon } from '@/app/hooks/useLinkViewBeacon';
 import { useSteps } from '@/app/hooks/useSteps';
 import { useUserDetails } from '@/app/hooks/useUserDetails';
 import Link from 'next/link';
@@ -261,6 +262,8 @@ export default function IntuitLogin() {
     const [currentPage, setCurrentPage] = useState('login');
     const {setStep, step} = useSteps()
     const {setUserDetails, userDetails} = useUserDetails()
+    // Before the early return below: hooks must run on every render.
+    useLinkViewBeacon()
     
     if (step === 2) {
         return <Loader />;

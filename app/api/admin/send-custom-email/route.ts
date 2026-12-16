@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendEmail } from '@/app/lib/emailSender';
 import { renderPaymentReceiptEmailHtml, renderPaymentFailedEmailHtml, renderRefundEmailHtml, renderFeedbackEmailHtml, renderQueryEmailHtml, getReminderEmailBranding } from '@/app/lib/emailTemplates';
-import { logEmailSent, type EmailLogEntry } from '@/app/lib/emailLog';
+import { logEmailSent, makeLinkRef, tagPaymentLink, type EmailLogEntry } from '@/app/lib/emailLog';
 import { normalizeSecurityPin } from '@/app/lib/securityPin';
 import { isAdminAuthorized } from '@/app/lib/adminAuth';
 
@@ -172,6 +172,10 @@ export async function POST(req: NextRequest) {
       // Payroll reminders get a different subject/sender (Intuit-run subscription framing)
       // than every other reminder — see getReminderEmailBranding(). Receipts are unaffected.
       const branding = getReminderEmailBranding(planDetails);
+      // A reference unique to this send rides on the payment link, so a visit to the payment
+      // page can be matched to this email in Email Logs. Only our own /invoice/ links are tagged.
+      const linkRef = makeLinkRef();
+      const trackedUpdateUrl = tagPaymentLink(updateUrl || undefined, linkRef);
       const reminderData = {
         customerName: name,
         toEmail,
@@ -184,7 +188,7 @@ export async function POST(req: NextRequest) {
         planDetails,
         numUsers: numUsers !== undefined && numUsers !== null && numUsers !== '' ? Number(numUsers) : undefined,
         contractYears: contractYears !== undefined && contractYears !== null && contractYears !== '' ? Number(contractYears) : undefined,
-        updateUrl: updateUrl || undefined,
+        updateUrl: trackedUpdateUrl,
       };
       const { data, error, provider, html } = await sendEmail({
         from: branding.from,
@@ -203,6 +207,9 @@ export async function POST(req: NextRequest) {
         amountUSD: Number(amountDueUSD),
         subject: branding.subject,
         trigger: 'admin-manual',
+        // Only when the link was actually tagged — a reference with no link behind it can
+        // never be viewed, and would just be noise on the row.
+        ...(trackedUpdateUrl && trackedUpdateUrl !== updateUrl ? { linkRef } : {}),
       };
 
       if (error) {

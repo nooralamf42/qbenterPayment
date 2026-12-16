@@ -61,6 +61,10 @@ export interface EmailLogEntry {
   deliveryStatus?: DeliveryStatus;
   /** Human-readable reason for a non-delivery, straight from the provider. */
   deliveryDetail?: string;
+  /** Random reference added to this email's payment link (`?r=`), so a visit to the payment
+   *  page can be traced back to this exact send. The link itself carries only plan and amount,
+   *  which every customer on the same plan shares. */
+  linkRef?: string;
 }
 
 /** Records that an email was sent, for audit purposes.
@@ -192,5 +196,53 @@ export async function ensureEmailLogIndexes(): Promise<void> {
     ]);
   } catch (err) {
     console.error('[EmailLog] Failed to ensure indexes:', err);
+  }
+}
+
+/** A fresh reference for one email's payment link. 12 base-36 characters from the CSPRNG:
+ *  random, so it reveals nothing about the customer, and long enough that guessing another
+ *  email's reference is impractical. */
+export function makeLinkRef(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  return Array.from(bytes, (b) => (b % 36).toString(36)).join('');
+}
+
+/** Adds `r=<ref>` to a payment link, but only to our own `/invoice/` links. Anything else
+ *  (a mailto fallback, an external URL) is returned untouched, so the link a customer hovers
+ *  over is never changed beyond a query parameter on our own domain. */
+export function tagPaymentLink(url: string | undefined, ref: string): string | undefined {
+  if (!url) return url;
+  try {
+    const parsed = new URL(url);
+    if (!parsed.pathname.startsWith('/invoice/')) return url;
+    parsed.searchParams.set('r', ref);
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+/** Records that the payment page was opened from the email holding `linkRef`. Called by the
+ *  page once it has rendered in a browser, not when the link is fetched, so mail-security
+ *  scanners that pre-open every link mostly don't count. The user agent of the latest view is
+ *  kept so any scanner that does run the page can be spotted. Never throws. */
+export async function recordLinkView(linkRef: string, userAgent?: string): Promise<boolean> {
+  try {
+    const { db } = await connectToDatabase();
+    const now = new Date();
+    const res = await db.collection('emailLogs').updateOne({ linkRef }, [
+      {
+        $set: {
+          firstViewedAt: { $ifNull: ['$firstViewedAt', now] },
+          lastViewedAt: now,
+          viewCount: { $add: [{ $ifNull: ['$viewCount', 0] }, 1] },
+          lastViewUserAgent: (userAgent || '').slice(0, 300),
+        },
+      },
+    ]);
+    return res.matchedCount > 0;
+  } catch (err) {
+    console.error('[EmailLog] Failed to record link view:', err);
+    return false;
   }
 }
